@@ -2,7 +2,7 @@
  * 漢字入力 behavior (&kanji_key)。部分漢直（よく使う漢字だけを直接打つ）用。
  *
  * `&kanji_key KJ_…` のように漢字の番号（1〜KJ_MAX_ID）を受け取り、その番号の「符号」をローマ字と同じく
- * キーの打鍵として送る。符号を漢字に変えるのは PC 側の IME のローマ字テーブル（Google 日本語入力）で、
+ * キーの打鍵として送る。符号を漢字に変えるのは PC 側の IME のローマ字テーブル（Mozkey）で、
  * キーボードは漢字を送らない（どの番号がどの漢字かは docs/google-ime/kanji.tsv に書き、
  * docs/tools/gen_kanji.py でローマ字テーブルと dt-bindings/kana/kanji.h を作る。kanji.h の漢字は、
  * ZMK Studio の一覧に名前として出すためだけに使う）。
