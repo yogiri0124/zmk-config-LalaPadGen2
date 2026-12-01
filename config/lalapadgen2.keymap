@@ -74,7 +74,7 @@
         num_word: num_word {
             compatible = "zmk,behavior-word-layer";
             #binding-cells = <1>;
-            continue-list = <BACKSPACE DELETE DOT COMMA PLUS MINUS STAR FSLH EQUAL>;
+            continue-list = <BSPC DEL DOT COMMA PLUS MINUS STAR FSLH EQUAL>;
             ignore-numbers;
             ignore-modifiers;
             exit-layers = <TERTIARY_LAYER>;
@@ -182,7 +182,7 @@
             compatible = "zmk,behavior-key-lock";
             display-name = "Shft Lock";
             #binding-cells = <0>;
-            keycode = <LSHIFT>;
+            keycode = <LSHFT>;
         };
         // Left GUI（Win）押しっぱなし（旧 W.LCK）
         mod_lock_win: mod_lock_win {
@@ -264,7 +264,7 @@
             #binding-cells = <0>;
             bindings
                 = <&kp UP>, <&kp DOWN>, <&kp LEFT>, <&kp RIGHT>
-                , <&kp PAGE_UP>, <&kp PAGE_DOWN>, <&kp HOME>, <&kp END>
+                , <&kp PG_UP>, <&kp PG_DN>, <&kp HOME>, <&kp END>
                 ;
             cursor-step = <150>;
             scroll-step = <300>;
@@ -1596,14 +1596,14 @@
             compatible = "zmk,behavior-kana-seq";
             display-name = "！";
             #binding-cells = <0>;
-            keys = <EXCLAMATION>;
+            keys = <EXCL>;
             ime-on;
         };
         ks_ques: ks_ques {
             compatible = "zmk,behavior-kana-seq";
             display-name = "？";
             #binding-cells = <0>;
-            keys = <QUESTION>;
+            keys = <QMARK>;
             ime-on;
         };
 
@@ -1613,7 +1613,7 @@
             compatible = "zmk,behavior-kana-seq";
             display-name = "「」";
             #binding-cells = <0>;
-            keys = <LEFT_BRACKET RIGHT_BRACKET LEFT>;
+            keys = <LBKT RBKT LEFT>;
             ime-on;
         };
         // 『』を入力してカーソルを中に。Google 日本語入力の z[ z] で『』にする
@@ -1621,7 +1621,7 @@
             compatible = "zmk,behavior-kana-seq";
             display-name = "『』";
             #binding-cells = <0>;
-            keys = <Z LEFT_BRACKET Z RIGHT_BRACKET LEFT>;
+            keys = <Z LBKT Z RBKT LEFT>;
             ime-on;
         };
         // “” を入力してカーソルを中に。ローマ字テーブルの z{ z} で “ ” にする。
@@ -1630,7 +1630,7 @@
             compatible = "zmk,behavior-kana-seq";
             display-name = "“”";
             #binding-cells = <0>;
-            keys = <Z LEFT_BRACE Z RIGHT_BRACE LEFT>;
+            keys = <Z LBRC Z RBRC LEFT>;
             ime-on;
         };
         // () を入力してカーソルを中に（かなモード以外では IME を切り替えない。IME オンなら（）になる）
@@ -1646,7 +1646,7 @@
             compatible = "zmk,behavior-kana-seq";
             display-name = "＂＂";
             #binding-cells = <0>;
-            keys = <LANGUAGE_2 DOUBLE_QUOTES DOUBLE_QUOTES LEFT>;
+            keys = <LANG2 DQT DQT LEFT>;
         };
 
         // --- sym_: 記号（Google 日本語入力のローマ字テーブル経由） ---
@@ -1655,7 +1655,7 @@
             compatible = "zmk,behavior-kana-seq";
             display-name = "…";
             #binding-cells = <0>;
-            keys = <Z PERIOD>;
+            keys = <Z DOT>;
             ime-on;
         };
         // ―― （ホリゾンタルバー2つ。ダッシュ）を入力。ローマ字テーブルの z= で ― にするのを2回送る。
@@ -1687,7 +1687,7 @@
 
         // Esc・Tab は、数字レイヤー（SECONDARY）では働かない（1・2、6・7 を続けて素早く打ったときに出ないように）
         COMBO_ESC {
-            bindings = <&kp ESCAPE>;
+            bindings = <&kp ESC>;
             key-positions = <0 1>;
             layers = <DEFAULT_LAYER CONTROL_LAYER TERTIARY_LAYER SYSTEM_LAYER MOUSE_LAYER>;
         };
@@ -1711,14 +1711,14 @@
         // 両方を押したときだけ（timeout-ms）、直前のキーから 150ms 以上あけて押したときだけ（require-prior-idle-ms）
         COMBO_IME_ON {
             timeout-ms = <30>;
-            bindings = <&kp LANGUAGE_1>;
+            bindings = <&kp LANG1>;
             key-positions = <16 17>;
             layers = <DEFAULT_LAYER>;
             require-prior-idle-ms = <150>;
         };
         COMBO_IME_OFF {
             timeout-ms = <30>;
-            bindings = <&kp LANGUAGE_2>;
+            bindings = <&kp LANG2>;
             key-positions = <12 13>;
             layers = <DEFAULT_LAYER>;
             require-prior-idle-ms = <150>;
@@ -1747,23 +1747,23 @@
         layer_id_1: DEFAULT_LAYER {
             display-name = "Default";
             bindings = <
-            &kp F  &kp D  &kp L  &kp W  &kp J  &kp SEMI  &kp P  &kp O  &kp U  &kp COMMA
+            &kp F  &kp D  &kp L  &kp W  &kp J  &kp MINUS  &kp P  &kp O  &kp U  &kp DOT
             &kp S  &kp T  &kp H  &kp C  &kp Y  &kp Q  &kp N  &kp A  &kp E  &kp I
-            &mt2 LEFT_SHIFT X  &kp K  &kp M  &kp G  &kp V  &kp Z  &kp B  &kp SQT  &kp SLASH  &kp PERIOD
-            &none  &none  &kp LEFT_ALT  &num_mo SECONDARY_LAYER SECONDARY_LAYER  &mt2 LEFT_SHIFT R  &kp ENTER  &kp BACKSPACE  &mt2 RIGHT_CONTROL SPACE  &mo TERTIARY_LAYER  &kp LWIN  &none  &none
+            &mt2 LSHFT X  &kp K  &kp M  &kp G  &kp V  &kp Z  &kp B  &kp SQT  &kp FSLH  &kp COMMA
+            &none  &none  &kp LALT  &num_mo SECONDARY_LAYER SECONDARY_LAYER  &mt2 LSHFT R  &kp RET  &kp BSPC  &mt2 RCTRL SPACE  &mo TERTIARY_LAYER  &kp RGUI  &none  &none
             &tog CONTROL_LAYER  &kp RIGHT  &kp DOWN  &kp LEFT  &kp UP  &kp UP  &kp LEFT  &kp DOWN  &kp RIGHT  &kana_sw KANA_SW_ON
             &mkp LCLK  &mkp RCLK  &mkp MCLK  &mkp LCLK  &mkp RCLK  &mkp MCLK
-            &mkp MB4  &mkp MB5  &kp LG(TAB)  &kp LG(D)  &kp LEFT_CONTROL  &mkp MB4  &mkp MB5  &kp LG(TAB)  &kp LG(D)  &kp LEFT_CONTROL
+            &mkp MB4  &mkp MB5  &kp LG(TAB)  &kp LG(D)  &kp LCTRL  &mkp MB4  &mkp MB5  &kp LG(TAB)  &kp LG(D)  &kp LCTRL
             >;
         };
 
         layer_id_3: SECONDARY_LAYER {
             display-name = "secondary_layer";
             bindings = <
-            &kp NUMBER_1  &kp NUMBER_2  &kp NUMBER_3  &kp NUMBER_4  &kp NUMBER_5  &none  &kp DELETE  &sym_tilde_ime  &kp HASH  &none
-            &kp NUMBER_6  &kp NUMBER_7  &kp NUMBER_8  &kp NUMBER_9  &kp NUMBER_0  &kp DLLR  &sym_ellipsis  &pair_kagi  &pair_nijukagi  &pair_paren
-            &kj_hi  &kj_hito  &kj_ji  &kp COLON  &none  &none  &kp BACKSLASH  &kp ASTRK  &kp GRAVE  &kp EQUAL
-            &trans  &trans  &trans  &trans  &kp LEFT_SHIFT  &trans  &trans  &trans  &trans  &trans  &trans  &kp KP_NUMLOCK
+            &kp N1  &kp N2  &kp N3  &kp N4  &kp N5  &none  &kp DEL  &sym_tilde_ime  &kp HASH  &none
+            &kp N6  &kp N7  &kp N8  &kp N9  &kp N0  &kp DLLR  &sym_ellipsis  &pair_kagi  &pair_nijukagi  &pair_paren
+            &kj_hi  &kj_hito  &kj_ji  &kp COLON  &kp SEMI  &none  &kp BSLH  &kp STAR  &kp GRAVE  &kp EQUAL
+            &trans  &trans  &trans  &trans  &kp LSHFT  &trans  &trans  &trans  &trans  &trans  &trans  &none
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans
             &kp LC(LG(LEFT))  &kp LC(LG(RIGHT))  &trans  &trans  &trans  &kp LC(LG(LEFT))  &kp LC(LG(RIGHT))  &trans  &trans  &trans
@@ -1773,10 +1773,10 @@
         layer_id_4: TERTIARY_LAYER {
             display-name = "tertiary_layer";
             bindings = <
-            &none  &kp AMPS  &pair_cquote_ime  &swap_prev  &swap_next  &kp PAGE_UP  &kp HOME  &kp UP  &kp END  &kp PRINTSCREEN
-            &kp AT  &kp EXCL  &kp MINUS  &sym_hbar_ime  &none  &kp PAGE_DOWN  &kp LEFT  &kp DOWN  &kp RIGHT  &none
-            &kp BACKSLASH  &kp PRCNT  &kp CARET  &tp_arrow  &none  &none  &none  &none  &none  &none
-            &trans  &trans  &trans  &trans  &kp LEFT_SHIFT  &kp LS(ENTER)  &trans  &trans  &trans  &trans  &trans  &kp CAPS
+            &none  &kp AT  &pair_cquote_ime  &swap_prev  &swap_next  &kp PG_UP  &kp HOME  &kp UP  &kp END  &kp PSCRN
+            &kp AMPS  &kp LS(FSLH)  &kp EXCL  &sym_hbar_ime  &none  &kp PG_DN  &kp LEFT  &kp DOWN  &kp RIGHT  &none
+            &none  &kp PRCNT  &kp CARET  &tp_arrow  &none  &none  &none  &none  &none  &none
+            &trans  &trans  &trans  &trans  &kp LSHFT  &kp LS(RET)  &trans  &trans  &trans  &trans  &trans  &none
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans
             &kp LG(RIGHT)  &kp LG(LEFT)  &trans  &trans  &trans  &kp LG(RIGHT)  &kp LG(LEFT)  &trans  &trans  &trans
@@ -1800,8 +1800,8 @@
             display-name = "mouse_layer";
             bindings = <
             &tp_arrow  &kp LC(W)  &kp LC(LS(T))  &kp LC(A)  &none  &kp LC(LS(TAB))  &kp LC(TAB)  &none  &none  &lyr_lock
-            &none  &mkp MCLK  &mkp RCLK  &mkp LCLK  &clk_lock_l  &kp RIGHT_CONTROL  &kp RIGHT_SHIFT  &link_incognito  &tp_draw  &tp_dial
-            &kp LC(Z)  &kp LC(X)  &kp LC(C)  &kp LC(V)  &none  &none  &none  &kp RIGHT_ALT  &none  &none
+            &none  &mkp MCLK  &mkp RCLK  &mkp LCLK  &clk_lock_l  &kp RCTRL  &kp RSHFT  &link_incognito  &tp_draw  &tp_dial
+            &kp LC(Z)  &kp LC(X)  &kp LC(C)  &kp LC(V)  &none  &none  &none  &kp RALT  &none  &none
             &none  &none  &trans  &trans  &scr_snap_hold  &trans  &trans  &trans  &trans  &trans  &none  &none
             &trans  &kp RS(RIGHT)  &trans  &kp LS(LEFT)  &kp LC(LS(C))  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans
@@ -1868,7 +1868,7 @@
             &kp Q  &kp W  &kp E  &kp R  &kp T  &none  &none  &none  &none  &none
             &kp A  &kp S  &kp D  &kp F  &kp G  &none  &none  &none  &none  &none
             &kp Z  &kp X  &kp C  &kp V  &kp B  &none  &none  &none  &none  &none
-            &kp LWIN  &kp LANGUAGE_2  &kp LANGUAGE_1  &lt LEFT_HAND4_LAYER SPACE  &mo LEFT_HAND2_LAYER  &mo LEFT_HAND3_LAYER  &none  &none  &none  &none  &none  &none
+            &kp LGUI  &kp LANG2  &kp LANG1  &lt LEFT_HAND4_LAYER SPACE  &mo LEFT_HAND2_LAYER  &mo LEFT_HAND3_LAYER  &none  &none  &none  &none  &none  &none
             &none  &trans  &trans  &trans  &trans  &none  &none  &none  &none  &none
             &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
@@ -1880,7 +1880,7 @@
             bindings = <
             &kp Y  &kp U  &kp I  &kp O  &kp P  &none  &none  &none  &none  &none
             &kp H  &kp J  &kp K  &kp L  &kp MINUS  &none  &none  &none  &none  &none
-            &kp N  &kp M  &kp COMMA  &kp PERIOD  &kp QMARK  &none  &none  &none  &none  &none
+            &kp N  &kp M  &kp COMMA  &kp DOT  &kp QMARK  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
             &trans  &trans  &trans  &trans  &trans  &trans
@@ -1891,8 +1891,8 @@
         layer_id_13: LEFT_HAND3_LAYER {
             display-name = "left_hand_3";
             bindings = <
-            &kp NUMBER_1  &kp NUMBER_2  &kp NUMBER_3  &kp NUMBER_4  &kp NUMBER_5  &none  &none  &none  &none  &none
-            &kp NUMBER_6  &kp NUMBER_7  &kp NUMBER_8  &kp NUMBER_9  &kp NUMBER_0  &none  &none  &none  &none  &none
+            &kp N1  &kp N2  &kp N3  &kp N4  &kp N5  &none  &none  &none  &none  &none
+            &kp N6  &kp N7  &kp N8  &kp N9  &kp N0  &none  &none  &none  &none  &none
             &sym_hbar_ime  &sk LCTRL  &mod_lock_shift  &pair_cquote_ime  &pair_kagi  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
@@ -1904,8 +1904,8 @@
         layer_id_14: LEFT_HAND4_LAYER {
             display-name = "left_hand_4";
             bindings = <
-            &kp ESCAPE  &kp HOME  &kp UP  &kp END  &kp PAGE_UP  &none  &none  &none  &none  &none
-            &kp TAB  &kp LEFT  &kp DOWN  &kp RIGHT  &kp PAGE_DOWN  &none  &none  &none  &none  &none
+            &kp ESC  &kp HOME  &kp UP  &kp END  &kp PG_UP  &none  &none  &none  &none  &none
+            &kp TAB  &kp LEFT  &kp DOWN  &kp RIGHT  &kp PG_DN  &none  &none  &none  &none  &none
             &none  &none  &link_incognito  &kp PAUSE_BREAK  &none  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
@@ -1919,8 +1919,8 @@
         layer_id_2: CONTROL_LAYER {
             display-name = "Control";
             bindings = <
-            &kp F11  &kp NUMBER_6  &kp UP  &kp NUMBER_9  &kp PAGE_UP  &kp PAGE_UP  &kp NUMBER_9  &kp UP  &kp NUMBER_6  &kp F11
-            &none  &kp LEFT  &kp DOWN  &kp RIGHT  &kp PAGE_DOWN  &kp PAGE_DOWN  &kp LEFT  &kp DOWN  &kp RIGHT  &none
+            &kp F11  &kp N6  &kp UP  &kp N9  &kp PG_UP  &kp PG_UP  &kp N9  &kp UP  &kp N6  &kp F11
+            &none  &kp LEFT  &kp DOWN  &kp RIGHT  &kp PG_DN  &kp PG_DN  &kp LEFT  &kp DOWN  &kp RIGHT  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             &tog CONTROL_LAYER  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
