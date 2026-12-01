@@ -4,7 +4,7 @@
 [ShiniNet/zmk-config-LalaPadGen2](https://github.com/ShiniNet/zmk-config-LalaPadGen2) をもとに、配列・かな入力・トラックパッドまわりを作り替えています。
 
 - キーボード本体（基板・ケース・組み立て方）は、[ShiniNet/LaLaPadGen2](https://github.com/ShiniNet/LaLaPadGen2) を見てください。
-- PC 側は **Windows・英語配列（US）・Google 日本語入力** を前提にしています。
+- PC 側は **Windows・英語配列（US）・Mozkey** を前提にしています。
 - ZMK v0.3.0 ／ Seeed XIAO BLE ／ ZMK Studio 対応。
 
 ## 目次
@@ -74,9 +74,9 @@ GitHub に push すると、GitHub Actions が次の 3 つを作ります。Acti
 - PC とペアリングするのは左です。USB でつないで使うときも、左をつなぎます。
 - PC 側のキーボードの配列は、英語配列（US）にしてください。
 
-### 4. Google 日本語入力にローマ字テーブルを読み込む
+### 4. Mozkey にローマ字テーブルを読み込む
 
-`…` `――` `～` `「」` `『』` `“”` のキーは、Google 日本語入力のローマ字テーブルに登録した打ち方を使います。
+`…` `――` `～` `「」` `『』` `“”` のキーは、Mozkey のローマ字テーブルに登録した打ち方を使います。
 [docs/google-ime/romantable.txt](docs/google-ime/romantable.txt) を PC ごとに読み込んでください。手順は [docs/google-ime/README.md](docs/google-ime/README.md) にあります。
 
 | 打ち方 | 出る文字 | 標準のテーブルとの違い |
@@ -466,7 +466,7 @@ Racket 配列は、親指に文字（R）を置く配列です。
 - あ＋い・さ＋し は Esc・Tab の同時押し（ZMK の combos）が先に取るので、表に書いても漢字になりません。
 - あ・い・さ・し のキーは、Esc・Tab の同時押しの判定のために、キーボードの中で少し遅れて届きます。これらを含む組み合わせは、押したときの時刻で比べ、40 ms がたっても届いていなければ届くまで待つ（最大さらに 100 ms）ので、押す順番で結果は変わりません。
 
-- キーボードは漢字そのものを知りません。`&kanji_key` のキーは、漢字の番号を「符号」（`;` と英字 2 文字。番号 1 なら `;ab`）にして、かなと同じ列で送ります。符号を漢字に変えるのは、PC 側の Google 日本語入力のローマ字テーブルです（[docs/google-ime/](docs/google-ime/README.md)）。
+- キーボードは漢字そのものを知りません。`&kanji_key` のキーは、漢字の番号を「符号」（`;` と英字 2 文字。番号 1 なら `;ab`）にして、かなと同じ列で送ります。符号を漢字に変えるのは、PC 側の Mozkey のローマ字テーブルです（[docs/google-ime/](docs/google-ime/README.md)）。
 - かなと同じ列で送るので、直前のかなを追い越さず、かなと漢字が一続きの確定前の文字になります（例: 「日」のキーと「よう」で「日よう」）。
 - かなモードの間だけ働きます（かなモードでないときは何もしません。IME オフのときに `;ab` が入らないように）。
 - どの番号をどの漢字にするか、どのかなの同時押しにするかは [docs/google-ime/kanji.tsv](docs/google-ime/kanji.tsv) に書き、`python docs/tools/gen_kanji.py` を実行します。ローマ字テーブル（`romantable.txt`）の漢字の行と、keymap で使う名前・同時押しの一覧（`lalapad/include/dt-bindings/kana/kanji.h`）ができます。
@@ -584,7 +584,7 @@ ks_touten: ks_touten {
 | `config/lalapadgen2.keymap` | キーマップ（レイヤーと、カスタムキーの定義） |
 | `config/*.conf`、`config/boards/shields/lalapadgen2/` | ファームウェアとトラックパッドの設定、シールドの定義 |
 | `lalapad/` | 自作モジュール（かな入力、記号キー、オートマウスレイヤー、レイヤーの固定、Num Word、カーソル低速、クリック・修飾キーの押しっぱなし、ウィンドウの切り替え、スクロールスナップの切り替え、トラックパッドでキー操作、Alt コード入力、キー位置の送信、トラックパッドのキー位置の出来事の中継） |
-| `docs/google-ime/` | Google 日本語入力のローマ字テーブルと、読み込みの手順 |
+| `docs/google-ime/` | Mozkey のローマ字テーブルと、読み込みの手順 |
 | `docs/key-stream.md`、`docs/key-stream-spec.md`、`docs/key-stream-layout.json`、`docs/tools/` | キー位置の送信の決まりごと、キーボード側の作りも含めた仕様、キーの実際の配置、確認用のページ |
 | `docs/reference/` | キーコードや設定項目の資料 |
 | `AGENTS.md`、`CLAUDE.md` | AI エージェント（Claude Code・Codex）で編集するときの運用ルール |
