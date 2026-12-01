@@ -85,7 +85,7 @@ Conversion	Ctrl Up	ConvertPrev
 Conversion	Ctrl x	ConvertNext
 Conversion	Ctrl z	Cancel
 Conversion	Delete	Cancel
-Conversion	Down	ConvertNext
+Conversion	Down	PredictAndConvert
 Conversion	Eisu	ToggleAlphanumericMode
 Conversion	End	SegmentFocusLast
 Conversion	Enter	Commit
@@ -138,10 +138,14 @@ Precomposition	Katakana	CompositionModeFullKatakana
 Precomposition	Muhenkan	CompositionModeSwitchKanaType
 Precomposition	Shift Muhenkan	ToggleAlphanumericMode
 Precomposition	Shift Space	InsertAlternateSpace
-Precomposition	Space	InsertSpace
+Precomposition	Space	ReconvertSelectionOrInsertSpace
+Conversion	Ctrl Delete	DeleteSelectedCandidate
 Prediction	Ctrl Delete	DeleteSelectedCandidate
 Suggestion	Down	PredictAndConvert
 Suggestion	Shift Enter	CommitFirstSuggestion
+ZenzConversion	Space	RevertZenzToMozc
+ZenzConversion	Ctrl Delete	BlockVisibleZenzCorrection
+LiveConversion	Backspace	Backspace
 Composition	ASCII	InsertCharacter
 Composition	Kanji	IMEOff
 Composition	OFF	IMEOff

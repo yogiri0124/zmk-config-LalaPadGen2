@@ -6,14 +6,14 @@
     あわせて、名前と出力の一覧 KANJI_LIST（ZMK Studio の一覧に漢字を出すため。Noxrix も読む）と、数 KJ_COUNT。
     かなキーの同時押しの一覧 KANJI_CHORDS（lalapad/src/kanji_chord.c が使う）と、数 KJ_CHORD_COUNT。
 - docs/google-ime/romantable.txt の漢字の行
-    符号（「;」＋英字 2 文字）を漢字に変える、Google 日本語入力のローマ字テーブルの行。
+    符号（「;」＋英字 2 文字）を漢字に変える、Mozkey のローマ字テーブルの行。
     ほかの行（かな・記号）はそのまま残し、漢字の行（「;」＋英字 2 文字の行）だけを入れ替えて末尾に並べる。
 
 使い方（リポジトリのどこからでも）:
     python docs/tools/gen_kanji.py          # 作る（書き換える）
     python docs/tools/gen_kanji.py --check  # 作ったものが表と合っているかだけ確かめる（合っていなければ終了コード 1）
 
-表を変えたら、このスクリプトを実行し、romantable.txt を Google 日本語入力に読み込み直す。
+表を変えたら、このスクリプトを実行し、romantable.txt を Mozkey に読み込み直す。
 kanji.h が変わったとき（名前を足した・変えた・消したとき、名前の番号を変えたとき、同時押しを変えたとき）は、
 ファームウェアのビルドと書き込みも要る（キーボードはビルドしたときの番号の符号と同時押しの組み合わせを使うため。
 ZMK Studio で番号で割り当てたキーは、Studio で番号を直す）。
