@@ -1545,7 +1545,7 @@
         };
         // 漢字を送る（&kanji_key KJ_… など。名前と番号は lalapad/include/dt-bindings/kana/kanji.h。
         // docs/google-ime/kanji.tsv から docs/tools/gen_kanji.py で作る）。番号の符号（「;」＋英字 2 文字）を
-        // かなと同じ送信キューで送り、PC 側の Google 日本語入力のローマ字テーブルが漢字に変える。かなモードの間だけ働く。
+        // かなと同じ送信キューで送り、PC 側の Mozkey のローマ字テーブルが漢字に変える。かなモードの間だけ働く。
         // kanji.tsv の「同時押し」に書いたかなのキーを同時に押しても漢字が出る（同時とみなす時間は chord-ms。既定 40 ms）
         kanji_key: kanji_key {
             compatible = "zmk,behavior-kanji";
@@ -1608,7 +1608,7 @@
         };
 
         // --- pair_: カッコの自動補完（開き・閉じを入力して ← でカーソルを中に置く） ---
-        // 「」を入力してカーソルを中に。[ ] を Google 日本語入力で「」にする
+        // 「」を入力してカーソルを中に。[ ] を Mozkey で「」にする
         pair_kagi: pair_kagi {
             compatible = "zmk,behavior-kana-seq";
             display-name = "「」";
@@ -1616,7 +1616,7 @@
             keys = <LBKT RBKT LEFT>;
             ime-on;
         };
-        // 『』を入力してカーソルを中に。Google 日本語入力の z[ z] で『』にする
+        // 『』を入力してカーソルを中に。Mozkey の z[ z] で『』にする
         pair_nijukagi: pair_nijukagi {
             compatible = "zmk,behavior-kana-seq";
             display-name = "『』";
@@ -1649,8 +1649,8 @@
             keys = <LANG2 DQT DQT LEFT>;
         };
 
-        // --- sym_: 記号（Google 日本語入力のローマ字テーブル経由） ---
-        // … を入力。Google 日本語入力の z. で … にする
+        // --- sym_: 記号（Mozkey のローマ字テーブル経由） ---
+        // … を入力。Mozkey の z. で … にする
         sym_ellipsis: sym_ellipsis {
             compatible = "zmk,behavior-kana-seq";
             display-name = "…";
