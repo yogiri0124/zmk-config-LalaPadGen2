@@ -398,21 +398,24 @@ static K_SEM_DEFINE(sync_sem, 0, 1);
  * システムワークキューを止め続けないためのもの。切れたときは、その時点で分かっている範囲で決める） */
 #define SYNC_TIMEOUT_MS 10
 
-/* 次のキーを待っているものがあるか */
-static bool any_pending(void) {
+/* クリックでやめるものがあるか（次のキーを待っているもの、release-on-click で固定したもの） */
+static bool any_click_watched(void) {
     for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
-        if (slots[i].used && slots[i].state == STATE_PENDING) {
+        if (slots[i].used && (slots[i].state == STATE_PENDING || slots[i].release_buttons != 0)) {
             return true;
         }
     }
     return false;
 }
 
-/* 入力の列を、ここまでに並んだクリックまで処理し終えるのを待つ（次のキーを待っているものがあるときだけ。
- * システムワークキューから呼ぶ。待っているものがなければ、クリックとの前後は要らない） */
+static void apply_clicks(void);
+
+/* 入力の列を、ここまでに並んだクリックまで処理し終えるのを待ち、そのクリックでやめる分を先にやめる
+ * （クリックでやめるものがあるときだけ。システムワークキューから呼ぶ。なければ、クリックとの前後は要らない）。
+ * やめるのはふつうクリックのワークが行うが、ワークより先にキーの処理が来ても、操作した順のとおりになるようにする */
 static void sync_clicks(void) {
     static uint32_t sync_seq;
-    if (!any_pending() || !on_system_workqueue()) {
+    if (!any_click_watched() || !on_system_workqueue()) {
         return;
     }
     const uint32_t seq = ++sync_seq;
@@ -421,9 +424,10 @@ static void sync_clicks(void) {
     while ((uint32_t)atomic_get(&synced_seq) != seq) {
         if (k_sem_take(&sync_sem, sys_timepoint_timeout(end)) != 0) {
             LOG_WRN("Latch: input queue did not catch up");
-            return;
+            break;
         }
     }
+    apply_clicks();
 }
 
 static void advance_seq(atomic_t *target, uint32_t seq) {
@@ -453,7 +457,7 @@ static bool released_by_click(const struct latch_slot *slot) {
  * - release-on-click のもので、オンにした後に同じボタンのクリックが押されたものをやめる
  * - クリックを離したら、そのボタンを押す前から次のキーを待っていたものをやめる（クリックに使った。
  *   クリックの後で待ちにしたものは、やめない） */
-static void click_work_handler(struct k_work *work) {
+static void apply_clicks(void) {
     const int64_t now = k_uptime_get();
     const uint32_t released = (uint32_t)atomic_get(&click_released_seq);
     for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
@@ -467,6 +471,8 @@ static void click_work_handler(struct k_work *work) {
         }
     }
 }
+
+static void click_work_handler(struct k_work *work) { apply_clicks(); }
 
 static K_WORK_DEFINE(click_work, click_work_handler);
 
