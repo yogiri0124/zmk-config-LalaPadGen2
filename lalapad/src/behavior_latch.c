@@ -20,7 +20,8 @@
  * （続けて打った 2 つ目にはかからない。この listener は ZMK 本体の HID への反映より前に呼ばれる）。
  * 修飾キーは次のキーに数えない（待ちを重ねたり、ほかの修飾キーと組み合わせたりできる）。
  * キーコードを送らないキー（レイヤーのキーなど）も数えない。クリック（&mkp。トラックパッドのタップも含む）は、
- * ボタンを離したときに待ちをやめる（Ctrl を次のキーまでにしてクリックすると、Ctrl+クリックになる）。
+ * ボタンを離したときに、そのボタンを押す前からの待ちをやめる（Ctrl を次のキーまでにしてクリックすると、
+ * Ctrl+クリックになる）。
  * 時間では切らない。
  *
  * 次のときは、すべてオフにする:
@@ -37,7 +38,8 @@
  * ほかのキーで同じ修飾キーを押していても、それとは別に切り替わる（押しているかは自分で覚える。ZMK 標準の &kt の
  * ように PC 側の状態は見ない）。Alt コードの送信中（behavior_alt_code.c がキー入力を預かっている間）に押しても、
  * 正しく切り替わる。Alt コードの送信が自分で送るキーは、次のキーに数えない（&sk と同じく、待ちは送り終えた後に
- * 打つキーにかかる）。
+ * 打つキーにかかる）。送信中に打った次のキーは Alt コードに預けられるので、使い終えて中のキーを離すときは、
+ * 預けられた入力の後ろに並べてもらう（alt_code_keep_release_order。次のキーを追い越して離さない）。
  *
  * 状態はシステムワークキューで触る（behavior のコールバック、listener、接続先の切り替え・クリックのワーク）。
  */
@@ -50,6 +52,7 @@
 #include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/atomic.h>
 #include <drivers/behavior.h>
 
 #include <zmk/behavior.h>
@@ -102,7 +105,12 @@ struct latch_slot {
     bool release_with_layer;
     uint16_t key_page;
     uint32_t key_id;
+    /* 待ちにしたときの arm_seq（クリックより前に待ちにしたものだけを、そのクリックでやめる） */
+    atomic_val_t arm_seq;
 };
+
+/* 待ちにするたびに増やす番号（クリックの入力スレッドからも読む） */
+static atomic_t arm_seq;
 
 /* 中のキーごとに 1 つ（インスタンスの数を超えない） */
 static struct latch_slot slots[DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT)];
@@ -172,10 +180,19 @@ static void set_on(struct latch_slot *slot, enum latch_state state,
         slot->event.layer = zmk_keymap_layer_default();
     }
     slot->end_after_invoke = false;
+    slot->arm_seq = atomic_inc(&arm_seq) + 1;
     invoke(slot, true, event->timestamp);
     if (slot->end_after_invoke) {
         set_off(slot, event->timestamp);
     }
+}
+
+/* 「次のキーまで」を使い終えた: やめる。Alt コードの送信中は、使ったキーが預けられている（送り終えてから
+ * 通される）ので、中のキーの「離す」がそれを追い越さないよう、預けられた入力の後ろに並べてもらう */
+static void end_oneshot(struct latch_slot *slot, int64_t timestamp) {
+    alt_code_keep_release_order(true);
+    set_off(slot, timestamp);
+    alt_code_keep_release_order(false);
 }
 
 void latch_clear_all(void) {
@@ -263,7 +280,7 @@ static int latch_listener(const zmk_event_t *eh) {
             if (kc->state) {
                 if (slot->state == STATE_APPLIED) {
                     // 使ったキーを離す前に、別のキーが押された: そのキーより先にやめる
-                    set_off(slot, kc->timestamp);
+                    end_oneshot(slot, kc->timestamp);
                 } else if (slot->state == STATE_PENDING) {
                     slot->state = STATE_APPLIED;
                     slot->key_page = kc->usage_page;
@@ -271,7 +288,7 @@ static int latch_listener(const zmk_event_t *eh) {
                 }
             } else if (slot->state == STATE_APPLIED && slot->key_page == kc->usage_page &&
                        slot->key_id == kc->keycode) {
-                set_off(slot, kc->timestamp);
+                end_oneshot(slot, kc->timestamp);
             }
         }
         return ZMK_EV_EVENT_BUBBLE;
@@ -306,11 +323,20 @@ ZMK_SUBSCRIPTION(behavior_latch, zmk_endpoint_changed);
 
 #if IS_ENABLED(CONFIG_ZMK_POINTING) && DT_NODE_EXISTS(DT_NODELABEL(mkp))
 
-/* クリックを離した: 次のキーを待っているものをやめる（クリックに使った） */
+/* ボタンを押した時点の arm_seq（入力スレッドで書く） */
+static atomic_t click_press_seq;
+/* 離したクリックが使った範囲: ここまでの番号で待ちにしたものをやめる（入力スレッドで書き、ワークで読む） */
+static atomic_t click_used_seq;
+
+/* クリックを離した: そのクリックを押す前から次のキーを待っていたものをやめる（クリックに使った）。
+ * クリックの後で待ちにしたものは、ワークが遅れて走っても、やめない */
 static void click_work_handler(struct k_work *work) {
     const int64_t now = k_uptime_get();
+    const atomic_val_t used = atomic_get(&click_used_seq);
     for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
-        if (slots[i].used && !slots[i].busy && slots[i].state == STATE_PENDING) {
+        // 番号は一周しない前提で、差で比べる
+        if (slots[i].used && !slots[i].busy && slots[i].state == STATE_PENDING &&
+            (int32_t)((uint32_t)used - (uint32_t)slots[i].arm_seq) >= 0) {
             set_off(&slots[i], now);
         }
     }
@@ -320,8 +346,14 @@ static K_WORK_DEFINE(click_work, click_work_handler);
 
 /* &mkp のクリック（入力スレッド）。状態はシステムワークキューで触るので、ワークに回す */
 static void latch_mkp_input_callback(struct input_event *evt) {
-    if (evt->type == INPUT_EV_KEY && evt->value == 0 && evt->code >= INPUT_BTN_0 &&
-        evt->code < INPUT_BTN_0 + ZMK_HID_MOUSE_NUM_BUTTONS) {
+    if (evt->type != INPUT_EV_KEY || evt->code < INPUT_BTN_0 ||
+        evt->code >= INPUT_BTN_0 + ZMK_HID_MOUSE_NUM_BUTTONS) {
+        return;
+    }
+    if (evt->value != 0) {
+        atomic_set(&click_press_seq, atomic_get(&arm_seq));
+    } else {
+        atomic_set(&click_used_seq, atomic_get(&click_press_seq));
         k_work_submit(&click_work);
     }
 }

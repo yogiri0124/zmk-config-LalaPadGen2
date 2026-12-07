@@ -48,7 +48,8 @@
  *     いなければ、預かった分をすべて通し、目印が処理されて送り始めるまでは預からない。
  *   - 例外として、PC 側ですでに押されているキーの「離す」で、同じキーのイベントが待ち行列に
  *     （通している最中のものも含めて）ないものは、預からずにそのまま通す（送信を始める前から押して
- *     いたキーが、押しっぱなしのまま Alt と重ならないように）。PC 側で押されているキーは、この
+ *     いたキーが、押しっぱなしのまま Alt と重ならないように）。固定の behavior の「次のキーまで」が離す
+ *     修飾キーは、預かっている入力があれば、その後ろに並べる（alt_code_keep_release_order）。PC 側で押されているキーは、この
  *     listener を通った入力と、預かって通し終えた入力から数えておく（held）。
  *   - 待ち行列（MAX_CAPTURED 件）があふれたら、その分は預からずにそのまま通す（1回の送信の間に
  *     これほどの入力は届かないので、あふれたときの順番の崩れには備えない）。
@@ -309,6 +310,11 @@ static bool is_own(const struct zmk_keycode_state_changed *ev) {
 bool alt_code_is_own_event(const struct zmk_keycode_state_changed *ev) { return is_own(ev); }
 
 bool alt_code_is_sending(void) { return busy; }
+
+/* 預かっている入力があれば、「離す」もその後ろに並べる（alt_code.h） */
+static bool keep_release_order;
+
+void alt_code_keep_release_order(bool on) { keep_release_order = on; }
 
 /* 送信を始める: ここからのほかのキー入力を預かる */
 static void start_capturing(void) {
@@ -596,10 +602,13 @@ static int alt_code_keycode_listener(const zmk_event_t *eh) {
     k_spinlock_key_t key = k_spin_lock(&capture_lock);
     if (!capturing) {
         track_held(ev);
-    } else if (!ev->state && find_held(ev) != NULL && !same_key_queued(ev)) {
+    } else if (!ev->state && find_held(ev) != NULL && !same_key_queued(ev) &&
+               !(keep_release_order && captured_count > 0)) {
         // PC 側で押されているキーの「離す」で、同じキーのイベントが待ち行列にないもの: そのまま通す
         // （送信を始める前から押していたキーが、Alt と重なって押しっぱなしにならないように）。
-        // 同じキーのイベントが待っていれば、それを追い越さないよう後ろに並べる（下）
+        // 同じキーのイベントが待っていれば、それを追い越さないよう後ろに並べる（下）。
+        // 固定の「次のキーまで」が修飾キーを離すとき（keep_release_order）も、預かっている入力があれば後ろに並べる
+        // （先に預けたキーに修飾キーがかかったまま通るように）
         track_held(ev);
     } else if (captured_count < MAX_CAPTURED) {
         // 「押す」と、それ以外の「離す」: 届いた順に後ろに並べる

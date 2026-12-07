@@ -16,9 +16,14 @@
 bool alt_code_is_own_event(const struct zmk_keycode_state_changed *ev);
 /* Alt コードを送っている最中か（システムワークキューから呼ぶ） */
 bool alt_code_is_sending(void);
+/* on の間に届いたキーの「離す」は、預かっている入力があれば、その後ろに並べる（PC 側で押されているキーの「離す」を
+ * そのまま通す例外を使わない）。先に預けられたキーにかけてある修飾キーを、そのキーを追い越して離さないためのもの
+ * （固定の behavior の「次のキーまで」が使う。「離す」を送る前後で on・off にする。システムワークキューから呼ぶ） */
+void alt_code_keep_release_order(bool on);
 #else
 static inline bool alt_code_is_own_event(const struct zmk_keycode_state_changed *ev) {
     return false;
 }
 static inline bool alt_code_is_sending(void) { return false; }
+static inline void alt_code_keep_release_order(bool on) {}
 #endif
