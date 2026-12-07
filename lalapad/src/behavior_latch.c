@@ -16,8 +16,9 @@
  *   LATCH_ONESHOT : オフなら待ちに、固定ならオフに。待ちの間にもう一度押したら、lock-on-repeat があれば固定に
  *                   （なければ待ちのまま）
  * 「次のキーまで」は ZMK 標準の &sk（既定の設定）と同じ決め方: 修飾キー以外のキーコードの「押す」が届いたら
- * そのキーに使い、そのキーを離したときにやめる。離す前に別のキーが押されたら、そのキーより先にやめる
- * （続けて打った 2 つ目にはかからない。この listener は ZMK 本体の HID への反映より前に呼ばれる）。
+ * そのキーに使い、そのキーを離したときにやめる。離す前に別のキーが押されたら（キーコードの「押す」か、キー位置の
+ * 「押す」が届いたら。クリック・レイヤーのキー・修飾キーも含む）、その処理より先にやめる
+ * （続けて打った 2 つ目にはかからない。この listener は ZMK 本体のキーマップの処理・HID への反映より前に呼ばれる）。
  * 修飾キーは次のキーに数えない（待ちを重ねたり、ほかの修飾キーと組み合わせたりできる）。
  * キーコードを送らないキー（レイヤーのキーなど）も数えない。使ったキーの「離す」は、PC へ先に通してからやめる
  * （キーを離した時点でも修飾キーがかかっている）。
@@ -45,7 +46,8 @@
  * 打つキーにかかる）。送信中に打った次のキーは Alt コードに預けられるので、使い終えて中のキーを離すときは、
  * 預けられた入力の後ろに並べてもらう（alt_code_keep_release_order。次のキーを追い越して離さない）。
  *
- * 状態はシステムワークキューで触る（behavior のコールバック、listener、接続先の切り替え・クリックのワーク）。
+ * 状態はシステムワークキューで触る（behavior のコールバック、listener、接続先の切り替え・クリックのワーク。
+ * キー位置の出来事は、position_relay.c が入力スレッドの分をシステムワークキューに回した後で届く）。
  * クリックは入力スレッドで見て、やめるのはワークに回す。
  */
 
@@ -65,6 +67,7 @@
 #include <zmk/events/endpoint_changed.h>
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/events/layer_state_changed.h>
+#include <zmk/events/position_state_changed.h>
 #include <zmk/hid.h>
 #include <zmk/keymap.h>
 #include <zmk/keys.h>
@@ -366,6 +369,7 @@ static int latch_listener(const zmk_event_t *eh);
 
 ZMK_LISTENER(behavior_latch, latch_listener);
 ZMK_SUBSCRIPTION(behavior_latch, zmk_keycode_state_changed);
+ZMK_SUBSCRIPTION(behavior_latch, zmk_position_state_changed);
 ZMK_SUBSCRIPTION(behavior_latch, zmk_layer_state_changed);
 ZMK_SUBSCRIPTION(behavior_latch, zmk_endpoint_changed);
 
@@ -417,6 +421,22 @@ static int latch_listener(const zmk_event_t *eh) {
             }
         }
         return ZMK_EV_EVENT_CAPTURED;
+    }
+    const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
+    if (pos != NULL) {
+        if (!pos->state) {
+            return ZMK_EV_EVENT_BUBBLE;
+        }
+        // 使った後（使ったキー・クリックを離す前）に、別のキー位置が押された: その処理より先にやめる。
+        // キーコードを送らないもの（クリックなど）にも、2 つ目にはかからない。トラックパッドのタップ・クリックも
+        // キー位置の出来事として届く（position_relay.c がシステムワークキューに回した後で、ここに届く）
+        for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
+            struct latch_slot *slot = &slots[i];
+            if (slot->used && !slot->busy && (slot->state == STATE_APPLIED || used_by_click(slot))) {
+                end_oneshot(slot, pos->timestamp);
+            }
+        }
+        return ZMK_EV_EVENT_BUBBLE;
     }
     const struct zmk_layer_state_changed *ly = as_zmk_layer_state_changed(eh);
     if (ly != NULL) {
