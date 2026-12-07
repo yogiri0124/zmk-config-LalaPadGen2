@@ -1,13 +1,16 @@
 /*
- * 固定の behavior（zmk,behavior-latch、引数なし）。
+ * 固定の behavior（zmk,behavior-latch は引数なし、zmk,behavior-latch-param は引数 1 つ）。
  * keymap で bindings = <&kp LSHFT> などの中のキーと、mode = <LATCH_TOGGLE> などを付けたインスタンスを作って使う。
+ * zmk,behavior-latch-param は、bindings に引数 1 つの behavior だけを書き（<&kp> など）、割り当てるときの引数を
+ * 中のキーの引数にする（&kp_lock LSHFT は &kp LSHFT の固定。ZMK Studio でも、中のキーと同じ選び方で引数を選べる）。
  *
  * 中のキーを「指で押し続けているのと同じ」状態にする。固定するときに中のキーの「押した」を、やめるときに
  * 「離した」を送るだけで、中のキーが何かは見ない。そのため、押している間だけ効くキーなら何でも入れられる
  * （&kp の修飾キー・文字、&mkp、&mo、&tp_arrow、&cur_slow_hold など）。押した瞬間に 1 回動くだけのキー
  * （マクロ・記号のキーなど）を入れても、1 回動くだけで固定にはならない。
  *
- * 状態は中のキー（behavior と引数の組）ごとに 1 つ持ち、bindings が同じインスタンスどうしで共有する:
+ * 状態は中のキー（behavior と引数の組）ごとに 1 つ持ち、中のキーが同じインスタンスどうしで共有する
+ * （同時に固定しておけるのは CONFIG_ZMK_BEHAVIOR_LATCH_MAX_ACTIVE 個まで。超えた分は固定しない）:
  *   オフ ／ 次のキーまで（待ち。次のキーを押した後は、そのキーを離すのを待つ）／ 固定
  * mode ごとの、押したときの動き:
  *   LATCH_TOGGLE  : オフなら固定に、それ以外はオフに
@@ -34,6 +37,12 @@
  *   残るので、「離した」を送って数を合わせる）
  * - zmk,behavior-lock-clear のキーを押した（latch_clear_all）
  * release-with-layer を付けたインスタンスで固定したものは、押したときのレイヤーが解除されたときもオフにする。
+ * release-on-click を付けたインスタンス（中のキーが &mkp のものだけ）で固定したものは、同じボタンのクリック
+ * （ほかのキー・トラックパッドのタップの &mkp）を押したときもオフにする。ZMK はマウスボタンを押した数で数えるので、
+ * ここでやめないと、クリックしてもボタンが押されたままになる（やめれば、そのクリックを離したときにボタンが離れる）。
+ * 制約: ZMK v0.3.0 は接続先を切り替えるとき、マウスのボタンの「離した」を切り替え前の PC に送らないので、
+ * 切り替え前の PC ではボタンが押されたままに見えることがある（&mkp で押したままにした場合も同じ。その PC に
+ * 戻ってクリックすれば直る）。
  *
  * 中のキーに渡すレイヤー: release-with-layer がなければ Default として渡す（combos・hold-tap の中のキーと同じ）。
  * 押したレイヤーの解除で自分から終わるキー（tp_ のキーなど）も、レイヤーを離した後まで続く。
@@ -50,8 +59,6 @@
  * キー位置の出来事は、position_relay.c が入力スレッドの分をシステムワークキューに回した後で届く）。
  * クリックは入力スレッドで見て、やめるのはワークに回す。
  */
-
-#define DT_DRV_COMPAT zmk_behavior_latch
 
 #include <string.h>
 
@@ -80,13 +87,14 @@
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
-#if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
-
 struct behavior_latch_config {
     struct zmk_behavior_binding binding;
     uint8_t mode;
+    /* 割り当てるときの引数を、中のキーの引数にする（zmk,behavior-latch-param） */
+    bool param;
     bool lock_on_repeat;
     bool release_with_layer;
+    bool release_on_click;
 };
 
 enum latch_state {
@@ -113,8 +121,10 @@ struct latch_slot {
     bool release_with_layer;
     uint16_t key_page;
     uint32_t key_id;
-    /* 待ちにしたときの番号（クリックより前に待ちにしたものだけを、そのクリックでやめる） */
+    /* オンにしたときの番号（その後のクリックだけを、このオンに対するクリックとして見る） */
     uint32_t arm_seq;
+    /* このボタン（ビット）のクリックを押したら、やめる（release_on_click。なければ 0） */
+    uint32_t release_buttons;
 };
 
 /* クリックで「次のキーまで」をやめる（&mkp の入力デバイスを見る） */
@@ -124,7 +134,7 @@ struct latch_slot {
 #define MKP_DEV DEVICE_DT_GET(DT_NODELABEL(mkp))
 /* クリックと同じ入力の列（&mkp の入力デバイス）に並べる目印の code（INPUT_EV_MSC、同期なし。ZMK の入力リスナーは
  * 何もしない。ほかのモジュールは &mkp の入力デバイスに INPUT_EV_MSC を出さない） */
-#define LATCH_MARK_ARMED 0x4C /* 待ちにした（value: 待ちにした番号） */
+#define LATCH_MARK_ARMED 0x4C /* オンにした（value: オンにした番号） */
 #define LATCH_MARK_OWN 0x4D   /* 中のキーに送り始めた（value 1）／送り終えた（0）。間のクリックは自分が出したもの */
 #define LATCH_MARK_SYNC 0x4E  /* ここまで処理したら知らせて（value: 確かめの番号） */
 static void put_mark(uint16_t code, uint32_t value);
@@ -133,34 +143,35 @@ static void sync_clicks(void);
 static inline void sync_clicks(void) {}
 #endif
 
-/* 待ちにするたびに増やす番号（システムワークキューでだけ触る。0 は「まだない」） */
+/* オンにするたびに増やす番号（システムワークキューでだけ触る。0 は「まだない」） */
 static uint32_t arm_seq;
 
 /* 番号は一周しない前提で、差で比べる（a が b 以降なら true） */
 static inline bool seq_reached(uint32_t a, uint32_t b) { return (int32_t)(a - b) >= 0; }
 
-/* 中のキーごとに 1 つ（インスタンスの数を超えない） */
-static struct latch_slot slots[DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT)];
+/* オンにしている中のキーごとに 1 つ（オフに戻したら空ける） */
+static struct latch_slot slots[CONFIG_ZMK_BEHAVIOR_LATCH_MAX_ACTIVE];
 
-static struct latch_slot *slot_for(const struct zmk_behavior_binding *binding) {
-    struct latch_slot *free_slot = NULL;
+/* 中のキーの slot（オンにしていなければ NULL） */
+static struct latch_slot *find_slot(const struct zmk_behavior_binding *binding) {
     for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
-        if (!slots[i].used) {
-            if (free_slot == NULL) {
-                free_slot = &slots[i];
-            }
-            continue;
-        }
-        if (strcmp(slots[i].binding.behavior_dev, binding->behavior_dev) == 0 &&
+        if (slots[i].used && strcmp(slots[i].binding.behavior_dev, binding->behavior_dev) == 0 &&
             slots[i].binding.param1 == binding->param1 &&
             slots[i].binding.param2 == binding->param2) {
             return &slots[i];
         }
     }
-    // インスタンスの数だけあるので、必ず空きがある
-    free_slot->used = true;
-    free_slot->binding = *binding;
-    return free_slot;
+    return NULL;
+}
+
+static struct latch_slot *alloc_slot(const struct zmk_behavior_binding *binding) {
+    for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
+        if (!slots[i].used) {
+            slots[i] = (struct latch_slot){.used = true, .binding = *binding};
+            return &slots[i];
+        }
+    }
+    return NULL;
 }
 
 static void invoke(struct latch_slot *slot, bool pressed, int64_t timestamp) {
@@ -195,15 +206,17 @@ static void set_off(struct latch_slot *slot, int64_t timestamp) {
     // 先に印を外す（「離した」を送った先から、もう一度やめようとしないように）
     slot->state = STATE_OFF;
     invoke(slot, false, timestamp);
-    slot->end_after_invoke = false;
+    // 空ける（次にオンにするときは、新しく取る）
+    slot->used = false;
 }
 
-static void set_on(struct latch_slot *slot, enum latch_state state,
+/* 中のキー binding をオンにする（オフのときに呼ぶ） */
+static void set_on(const struct zmk_behavior_binding *binding, enum latch_state state,
                    const struct behavior_latch_config *cfg,
                    const struct zmk_behavior_binding_event *event) {
-    if (slot->state != STATE_OFF) {
-        // もう押してある（待ちを固定に上げるとき）: 状態だけ変える
-        slot->state = state;
+    struct latch_slot *slot = alloc_slot(binding);
+    if (slot == NULL) {
+        LOG_WRN("Latch: too many latched keys, ignored %s", binding->behavior_dev);
         return;
     }
     slot->state = state;
@@ -213,15 +226,18 @@ static void set_on(struct latch_slot *slot, enum latch_state state,
     if (!cfg->release_with_layer) {
         slot->event.layer = zmk_keymap_layer_default();
     }
-    slot->end_after_invoke = false;
-    if (state == STATE_PENDING) {
-        slot->arm_seq = ++arm_seq;
 #if LATCH_WATCH_CLICKS
-        put_mark(LATCH_MARK_ARMED, slot->arm_seq);
-#endif
+    if (cfg->release_on_click) {
+        slot->release_buttons = binding->param1 & BIT_MASK(ZMK_HID_MOUSE_NUM_BUTTONS);
     }
+#endif
+    slot->arm_seq = ++arm_seq;
+#if LATCH_WATCH_CLICKS
+    put_mark(LATCH_MARK_ARMED, slot->arm_seq);
+#endif
     invoke(slot, true, event->timestamp);
     if (slot->end_after_invoke) {
+        slot->end_after_invoke = false;
         set_off(slot, event->timestamp);
     }
 }
@@ -247,34 +263,46 @@ static int on_latch_binding_pressed(struct zmk_behavior_binding *binding,
                                     struct zmk_behavior_binding_event event) {
     const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
     const struct behavior_latch_config *cfg = dev->config;
-    struct latch_slot *slot = slot_for(&cfg->binding);
+    struct zmk_behavior_binding inner = cfg->binding;
+    if (cfg->param) {
+        inner.param1 = binding->param1;
+    }
     sync_clicks();
-    if (slot->busy) {
+    // オフなら slot はない
+    struct latch_slot *slot = find_slot(&inner);
+    if (slot != NULL && slot->busy) {
         // 中のキーの処理の中から、同じ中のキーの固定が押された（中のキーに固定のキー自身を入れたなど）: 何もしない
         return ZMK_BEHAVIOR_OPAQUE;
     }
 
     switch (cfg->mode) {
     case LATCH_TOGGLE:
-        if (slot->state == STATE_OFF) {
-            set_on(slot, STATE_LOCKED, cfg, &event);
+        if (slot == NULL) {
+            set_on(&inner, STATE_LOCKED, cfg, &event);
         } else {
             set_off(slot, event.timestamp);
         }
         break;
     case LATCH_ON:
-        set_on(slot, STATE_LOCKED, cfg, &event);
+        if (slot == NULL) {
+            set_on(&inner, STATE_LOCKED, cfg, &event);
+        } else {
+            // 次のキーまでの待ちを、固定に上げる（もう押してあるので、状態だけ変える）
+            slot->state = STATE_LOCKED;
+        }
         break;
     case LATCH_OFF:
-        set_off(slot, event.timestamp);
+        if (slot != NULL) {
+            set_off(slot, event.timestamp);
+        }
         break;
     case LATCH_ONESHOT:
-        if (slot->state == STATE_OFF) {
-            set_on(slot, STATE_PENDING, cfg, &event);
+        if (slot == NULL) {
+            set_on(&inner, STATE_PENDING, cfg, &event);
         } else if (slot->state == STATE_LOCKED) {
             set_off(slot, event.timestamp);
         } else if (cfg->lock_on_repeat) {
-            set_on(slot, STATE_LOCKED, cfg, &event);
+            slot->state = STATE_LOCKED;
         }
         break;
     default:
@@ -288,12 +316,37 @@ static int on_latch_binding_released(struct zmk_behavior_binding *binding,
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
+#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
+/* ZMK Studio から割り当てるときの引数の説明。引数なしなら「引数なし」、引数ありなら中のキーの説明をそのまま使う
+ * （&kp ならキー、&mo ならレイヤーを選べる。ZMK 標準の &sk と同じ。中のキーに説明がなければ、Studio からは
+ * 割り当てられない） */
+static int latch_parameter_metadata(const struct device *dev,
+                                    struct behavior_parameter_metadata *param_metadata) {
+    const struct behavior_latch_config *cfg = dev->config;
+    if (!cfg->param) {
+        return zmk_behavior_get_empty_param_metadata(dev, param_metadata);
+    }
+    struct behavior_parameter_metadata child_metadata;
+    const int err = behavior_get_parameter_metadata(
+        zmk_behavior_get_binding(cfg->binding.behavior_dev), &child_metadata);
+    if (err < 0) {
+        return err;
+    }
+    for (int s = 0; s < child_metadata.sets_len; s++) {
+        if (child_metadata.sets[s].param2_values_len > 0) {
+            return -ENOTSUP;
+        }
+    }
+    *param_metadata = child_metadata;
+    return 0;
+}
+#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
+
 static const struct behavior_driver_api behavior_latch_driver_api = {
     .binding_pressed = on_latch_binding_pressed,
     .binding_released = on_latch_binding_released,
 #if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-    // 引数なしの behavior として ZMK Studio から割り当てられるようにする
-    .get_parameter_metadata = zmk_behavior_get_empty_param_metadata,
+    .get_parameter_metadata = latch_parameter_metadata,
 #endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
 };
 
@@ -329,9 +382,11 @@ static bool own_input;
 /* ボタンごとの、押した時点の marked_seq */
 static uint32_t press_seq[ZMK_HID_MOUSE_NUM_BUTTONS];
 
-/* 次の 3 つは入力スレッドで書き、システムワークキューで読む */
+/* 次の 4 つは入力スレッドで書き、システムワークキューで読む */
 /* クリックを押した: この番号までに待ちにしたものは、クリックに使った（大きいほうへだけ進める） */
 static atomic_t click_pressed_seq;
+/* ボタンごとの、最後にクリックを押した時点の番号（この番号までにオンにしたものは、その後でクリックされた） */
+static atomic_t button_pressed_seq[ZMK_HID_MOUSE_NUM_BUTTONS];
 /* クリックを離した: この番号までに待ちにしたものは、やめる（大きいほうへだけ進める） */
 static atomic_t click_released_seq;
 /* 処理し終えた LATCH_MARK_SYNC の番号 */
@@ -343,21 +398,24 @@ static K_SEM_DEFINE(sync_sem, 0, 1);
  * システムワークキューを止め続けないためのもの。切れたときは、その時点で分かっている範囲で決める） */
 #define SYNC_TIMEOUT_MS 10
 
-/* 次のキーを待っているものがあるか */
-static bool any_pending(void) {
+/* クリックでやめるものがあるか（次のキーを待っているもの、release-on-click で固定したもの） */
+static bool any_click_watched(void) {
     for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
-        if (slots[i].used && slots[i].state == STATE_PENDING) {
+        if (slots[i].used && (slots[i].state == STATE_PENDING || slots[i].release_buttons != 0)) {
             return true;
         }
     }
     return false;
 }
 
-/* 入力の列を、ここまでに並んだクリックまで処理し終えるのを待つ（次のキーを待っているものがあるときだけ。
- * システムワークキューから呼ぶ。待っているものがなければ、クリックとの前後は要らない） */
+static void apply_clicks(void);
+
+/* 入力の列を、ここまでに並んだクリックまで処理し終えるのを待ち、そのクリックでやめる分を先にやめる
+ * （クリックでやめるものがあるときだけ。システムワークキューから呼ぶ。なければ、クリックとの前後は要らない）。
+ * やめるのはふつうクリックのワークが行うが、ワークより先にキーの処理が来ても、操作した順のとおりになるようにする */
 static void sync_clicks(void) {
     static uint32_t sync_seq;
-    if (!any_pending() || !on_system_workqueue()) {
+    if (!any_click_watched() || !on_system_workqueue()) {
         return;
     }
     const uint32_t seq = ++sync_seq;
@@ -366,9 +424,10 @@ static void sync_clicks(void) {
     while ((uint32_t)atomic_get(&synced_seq) != seq) {
         if (k_sem_take(&sync_sem, sys_timepoint_timeout(end)) != 0) {
             LOG_WRN("Latch: input queue did not catch up");
-            return;
+            break;
         }
     }
+    apply_clicks();
 }
 
 static void advance_seq(atomic_t *target, uint32_t seq) {
@@ -383,18 +442,37 @@ static bool used_by_click(const struct latch_slot *slot) {
            seq_reached((uint32_t)atomic_get(&click_pressed_seq), slot->arm_seq);
 }
 
-/* クリックを離した: そのボタンを押す前から次のキーを待っていたものをやめる（クリックに使った）。
- * クリックの後で待ちにしたものは、やめない */
-static void click_work_handler(struct k_work *work) {
+/* オンにした後で、release_buttons のボタンのクリックが押されたか */
+static bool released_by_click(const struct latch_slot *slot) {
+    for (int b = 0; b < ZMK_HID_MOUSE_NUM_BUTTONS; b++) {
+        if ((slot->release_buttons & BIT(b)) &&
+            seq_reached((uint32_t)atomic_get(&button_pressed_seq[b]), slot->arm_seq)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* クリックを押した・離した:
+ * - release-on-click のもので、オンにした後に同じボタンのクリックが押されたものをやめる
+ * - クリックを離したら、そのボタンを押す前から次のキーを待っていたものをやめる（クリックに使った。
+ *   クリックの後で待ちにしたものは、やめない） */
+static void apply_clicks(void) {
     const int64_t now = k_uptime_get();
     const uint32_t released = (uint32_t)atomic_get(&click_released_seq);
     for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
-        if (slots[i].used && !slots[i].busy && slots[i].state == STATE_PENDING &&
-            seq_reached(released, slots[i].arm_seq)) {
-            set_off(&slots[i], now);
+        struct latch_slot *slot = &slots[i];
+        if (!slot->used || slot->busy) {
+            continue;
+        }
+        if (released_by_click(slot) ||
+            (slot->state == STATE_PENDING && seq_reached(released, slot->arm_seq))) {
+            set_off(slot, now);
         }
     }
 }
+
+static void click_work_handler(struct k_work *work) { apply_clicks(); }
 
 static K_WORK_DEFINE(click_work, click_work_handler);
 
@@ -425,9 +503,10 @@ static void latch_mkp_input_callback(struct input_event *evt) {
     if (evt->value != 0) {
         press_seq[button] = marked_seq;
         advance_seq(&click_pressed_seq, marked_seq);
-        return;
+        advance_seq(&button_pressed_seq[button], marked_seq);
+    } else {
+        advance_seq(&click_released_seq, press_seq[button]);
     }
-    advance_seq(&click_released_seq, press_seq[button]);
     k_work_submit(&click_work);
 }
 
@@ -539,22 +618,41 @@ static int latch_listener(const zmk_event_t *eh) {
     return ZMK_EV_EVENT_BUBBLE;
 }
 
+/* node の中のキーが &mkp か（release-on-click を使えるか） */
+#define LATCH_INNER_IS_MKP(node)                                                                   \
+    UTIL_AND(DT_NODE_EXISTS(DT_NODELABEL(mkp)),                                                    \
+             DT_SAME_NODE(DT_PHANDLE_BY_IDX(node, bindings, 0), DT_NODELABEL(mkp)))
 
-#define LATCH_INST(n)                                                                              \
+/* 中のキー: 引数なしの版は bindings に書いた引数ごと、引数 1 つの版は behavior だけ（引数は押したときに入れる） */
+#define LATCH_BINDING_FULL(n) ZMK_KEYMAP_EXTRACT_BINDING(0, DT_DRV_INST(n))
+#define LATCH_BINDING_DEV(n) {.behavior_dev = DEVICE_DT_NAME(DT_INST_PHANDLE_BY_IDX(n, bindings, 0))}
+
+#define LATCH_INST(n, with_param, inner)                                                           \
     BUILD_ASSERT(DT_INST_PROP_LEN(n, bindings) == 1, "latch: bindings must have exactly one key"); \
     BUILD_ASSERT(DT_INST_PROP(n, mode) == LATCH_ONESHOT || !DT_INST_PROP(n, lock_on_repeat),       \
                  "latch: lock-on-repeat is only for mode = <LATCH_ONESHOT>");                      \
     BUILD_ASSERT(DT_INST_PROP(n, mode) != LATCH_OFF || !DT_INST_PROP(n, release_with_layer),       \
                  "latch: release-with-layer has no effect with mode = <LATCH_OFF>");               \
-    static const struct behavior_latch_config behavior_latch_config_##n = {                        \
-        .binding = ZMK_KEYMAP_EXTRACT_BINDING(0, DT_DRV_INST(n)),                                  \
+    BUILD_ASSERT(!DT_INST_PROP(n, release_on_click) || LATCH_INNER_IS_MKP(DT_DRV_INST(n)),         \
+                 "latch: release-on-click is only for bindings = <&mkp ...>");                     \
+    static const struct behavior_latch_config _CONCAT(behavior_latch_config_, DT_DRV_INST(n)) = {  \
+        .binding = inner(n),                                                                       \
         .mode = DT_INST_PROP(n, mode),                                                             \
+        .param = with_param,                                                                       \
         .lock_on_repeat = DT_INST_PROP(n, lock_on_repeat),                                         \
         .release_with_layer = DT_INST_PROP(n, release_with_layer),                                 \
+        .release_on_click = DT_INST_PROP(n, release_on_click),                                     \
     };                                                                                             \
-    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, &behavior_latch_config_##n, POST_KERNEL,          \
-                            CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_latch_driver_api);
+    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, &_CONCAT(behavior_latch_config_, DT_DRV_INST(n)), \
+                            POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,                      \
+                            &behavior_latch_driver_api);
 
-DT_INST_FOREACH_STATUS_OKAY(LATCH_INST)
+/* 引数なし（中のキーは bindings に引数ごと書く） */
+#define DT_DRV_COMPAT zmk_behavior_latch
+DT_INST_FOREACH_STATUS_OKAY_VARGS(LATCH_INST, false, LATCH_BINDING_FULL)
+#undef DT_DRV_COMPAT
 
-#endif // DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
+/* 引数 1 つ（割り当てるときの引数が、中のキーの引数になる） */
+#define DT_DRV_COMPAT zmk_behavior_latch_param
+DT_INST_FOREACH_STATUS_OKAY_VARGS(LATCH_INST, true, LATCH_BINDING_DEV)
+#undef DT_DRV_COMPAT
