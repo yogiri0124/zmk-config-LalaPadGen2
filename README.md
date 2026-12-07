@@ -523,19 +523,22 @@ layer_id_7: KANA_LAYER {
 | 頭 | 名前 | 働き |
 | --- | --- | --- |
 | `clk_` | `clk_lock_l` `clk_lock_m` `clk_lock_r` | 左・中・右クリックを押しっぱなしにする（もう一度押すか、同じボタンのクリック、接続先の切り替えで解除。接続先を切り替えたときは、切り替え前の PC でボタンが押されたままに見えることがあるが、その PC に戻ってクリックすれば直る） |
-| `cur_` | `cur_slow_hold` `cur_slow_toggle` `cur_slow_once` | カーソルを 1/3 の速さにする（押している間／押すたびに切り替え／次のキーまで） |
+| `cur_` | `cur_slow_hold` | 押している間だけ、カーソルを 1/3 の速さにする |
+| | `cur_slow_toggle` `cur_slow_on` `cur_slow_off` `cur_slow_once` | カーソル低速をオンのままにする（押すたびに切り替え／オンにするだけ／オフにするだけ／次のキー・クリックを離すまで。`cur_slow_hold` の固定。[キーの固定](#キーの固定)） |
 | `mod_` | `mod_lock_alt` `mod_lock_ctrl` `mod_lock_shift` `mod_lock_win` | 修飾キーを固定する（押すたびに固定する／やめる。[キーの固定](#キーの固定)） |
 | | `mod_on_alt` `mod_on_ctrl` `mod_on_shift` `mod_on_win` | 修飾キーを固定するだけ（固定していれば何もしない） |
 | | `mod_off_alt` `mod_off_ctrl` `mod_off_shift` `mod_off_win` | 修飾キーの固定をやめるだけ（次のキーまでの待ちもやめる） |
 | | `mod_once_alt` `mod_once_ctrl` `mod_once_shift` `mod_once_win` | 修飾キーを次のキーまで押したままにする（待っている間にもう一度押すと固定、固定しているときに押すとやめる） |
-| `lock_` | `lock_clear` | 固定をすべてやめる（`mod_`・`scr_snap_`・`tp_lock_` の固定と次のキーまでの待ち、`clk_lock_` のクリックの押しっぱなし、`cur_slow_toggle`・`cur_slow_once` のカーソル低速、`lyr_lock` のレイヤーの固定） |
+| `lock_` | `lock_clear` | 固定をすべてやめる（`cur_slow_`・`mod_`・`scr_snap_`・`tp_` の固定と次のキーまでの待ち、`clk_lock_` のクリックの押しっぱなし、`lyr_lock` のレイヤーの固定） |
 | `swap_` | `swap_next` `swap_prev` | ウィンドウの切り替え（Alt+Tab ／ Alt+Shift+Tab）。最初に押したときから Alt を押したままにし、押し始めたレイヤーを離すか、ほかのキー（文字・記号・修飾キーなど。クリックやレイヤーのキーでは離さない）を押すと Alt を離す（2 つで Alt を共有するので、途中で入れ替えてもよい。接続先の切り替えでも離す） |
 | `scr_` | `scr_snap_hold` | 押している間だけ、スクロールを縦か横にそろえる |
 | | `scr_snap_lock` `scr_snap_on` `scr_snap_off` `scr_snap_once` | スクロールをそろえたままにする（押すたびに切り替え／そろえるだけ／やめるだけ／次のキーまで。`scr_snap_hold` の固定。[キーの固定](#キーの固定)） |
 | `lyr_` | `lyr_lock` | 置いたレイヤーを固定する／固定をやめる（Layer Lock。固定している間は、&mo のキーを離しても、オートマウスレイヤーの時間切れでも切れない。Default とシステムレイヤー以外のどのレイヤーにも置ける。かなのレイヤーの固定は、かなモードを抜けるとやめる。同時押し・マクロ・長押しのキーの中に置くと何もしない） |
 | `num_` | `num_word` `num_hold` `num_mo` | Num Word（数字を打っている間だけ数字レイヤーを続ける）／押している間だけ数字レイヤー（Num Word の間に押すと引き継ぐ）／タップで Num Word、押している間は数字レイヤー（`&num_mo 数字レイヤー 数字レイヤー`） |
 | `tp_` | `tp_arrow` `tp_dial` `tp_draw` | 押している間だけ、トラックパッドを矢印キー／ダイヤル／一筆書きに変える（[トラックパッドでキー操作](#トラックパッドでキー操作)） |
-| | `tp_lock_arrow` | 押すたびに、トラックパッドを矢印キーに変えたままにする／やめる（`tp_arrow` の固定。[キーの固定](#キーの固定)） |
+| | `tp_lock_arrow` `tp_on_arrow` `tp_off_arrow` `tp_once_arrow` | トラックパッドを矢印キーに変えたままにする（押すたびに切り替え／固定するだけ／やめるだけ／次のキーまで。`tp_arrow` の固定。[キーの固定](#キーの固定)） |
+| | `tp_lock_dial` `tp_on_dial` `tp_off_dial` `tp_once_dial` | 同じく、ダイヤル（`tp_dial`）の固定 |
+| | `tp_lock_draw` `tp_on_draw` `tp_off_draw` `tp_once_draw` | 同じく、一筆書き（`tp_draw`）の固定 |
 | `link_` | `link_incognito` | カーソルを合わせたリンクを、Chrome のシークレットウィンドウで開く（右クリックしてメニューのアクセスキー G を押す） |
 | `ks_` | `ks_touten` `ks_kuten` `ks_chouon` `ks_excl` `ks_ques` | 、 。 ー ！ ？ を入力する |
 | `pair_` | `pair_kagi` `pair_nijukagi` `pair_paren` `pair_cquote_ime` | 「」 『』 () “” を入力して、カーソルを中に入れる |
@@ -547,11 +550,11 @@ layer_id_7: KANA_LAYER {
 | | `mt2` | 押すとキー、長押し（350ms）で別のキー。`&mt2 長押しのキー 押したときのキー` |
 
 - `ks_`・`pair_`・`sym_` のキーは、かなのレイヤーにも、ほかのレイヤーにも置けます。Alt コード版（`sym_hbar` `sym_tilde` `pair_cquote`）と `kj_` は、上の表の行のとおりに動きます。それ以外は、打つ前に IME をオンにします（かなモードでないときは `pair_paren` を除いて毎回。かなモード中は、しばらく打っていなかったときと、接続先の切り替えやトラックパッドのクリック・ジェスチャーの後だけ）。押している Shift・Ctrl は、これらのキーとかなには、かかりません（Alt・Win はそのままかかります。送っている短い間に、ほかのキーを Shift・Ctrl といっしょに押すと、そのキーにも Shift・Ctrl がかからないことがあります。Alt コード版を送っている間に打ったかなは、送り終えてから入力されるので、Shift・Ctrl がかかることがあります）。
-- まだどのレイヤーにも置いていないキーもあります（`clk_lock_m`・`clk_lock_r`、`cur_slow_hold`・`cur_slow_once`、`mod_lock_alt`・`mod_lock_ctrl`・`mod_lock_win`、`mod_on_`・`mod_off_`・`mod_once_` の 12 個、`lock_clear`、`scr_snap_lock`・`scr_snap_on`・`scr_snap_off`・`scr_snap_once`、`tp_lock_arrow`、Alt コード版の 3 つ、漢字 1 文字の `kj_` の残り 143 個）。エディタで好きな位置に置けます。
+- まだどのレイヤーにも置いていないキーもあります（`clk_lock_m`・`clk_lock_r`、`cur_slow_hold`・`cur_slow_toggle`・`cur_slow_once`、`mod_lock_alt`・`mod_lock_ctrl`・`mod_lock_win`、`mod_on_`・`mod_off_`・`mod_once_` の 12 個、`lock_clear`、`cur_slow_on`・`cur_slow_off`、`scr_snap_` の固定の 4 個、`tp_` の固定の 12 個、Alt コード版の 3 つ、漢字 1 文字の `kj_` の残り 143 個）。エディタで好きな位置に置けます。
 
 ### キーの固定
 
-`mod_lock_`・`mod_on_`・`mod_off_`・`mod_once_`・`scr_snap_lock` など・`tp_lock_arrow` は、どれも同じ仕組み（`zmk,behavior-latch`）で作ってあります。
+修飾キー（`mod_`）、カーソル低速（`cur_slow_`）、スクロールをそろえる（`scr_snap_`）、トラックパッドでキー操作（`tp_`）の固定のキーは、どれも同じ仕組み（`zmk,behavior-latch`）で作ってあります。
 中に入れたキーを「指で押し続けているのと同じ」状態にするだけなので、押している間だけ効くキーなら、何でも同じ形で作れます。
 
 | `mode` | 押したときの動き |

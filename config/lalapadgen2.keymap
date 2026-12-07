@@ -157,19 +157,40 @@
             #binding-cells = <0>;
             mode = <CURSOR_SLOW_HOLD>;
         };
+        // cur_slow_hold の固定（zmk,behavior-latch。cur_slow_hold を押し続けているのと同じ状態にする。動きは下の mod_ の
+        // 固定と同じ: 状態は 4 つで共有し、接続先を切り替えたときと lock_clear を押したときはやめる）
         // 押すたびにカーソル低速のオン・オフ（旧 T.SLO）
         cur_slow_toggle: cur_slow_toggle {
-            compatible = "zmk,behavior-cursor-slow";
+            compatible = "zmk,behavior-latch";
             display-name = "Slow Tog";
             #binding-cells = <0>;
-            mode = <CURSOR_SLOW_TOGGLE>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&cur_slow_hold>;
         };
-        // 次のキーを押すまでカーソル低速（旧 O.SLO）
+        // カーソル低速をオンにするだけ（オンなら何もしない）
+        cur_slow_on: cur_slow_on {
+            compatible = "zmk,behavior-latch";
+            display-name = "Slow On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&cur_slow_hold>;
+        };
+        // カーソル低速をオフにするだけ（次のキーまでの待ちもやめる）
+        cur_slow_off: cur_slow_off {
+            compatible = "zmk,behavior-latch";
+            display-name = "Slow Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&cur_slow_hold>;
+        };
+        // 次のキーまでカーソル低速（旧 O.SLO。次のキー・クリックを離すまで。待っている間にもう一度押すとオンのまま、オンのときに押すとオフ）
         cur_slow_once: cur_slow_once {
-            compatible = "zmk,behavior-cursor-slow";
+            compatible = "zmk,behavior-latch";
             display-name = "Slow Once";
             #binding-cells = <0>;
-            mode = <CURSOR_SLOW_ONESHOT>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&cur_slow_hold>;
+            lock-on-repeat;
         };
 
         // --- mod_: 修飾キーの固定（自作モジュール lalapad/ の zmk,behavior-latch） ---
@@ -317,8 +338,8 @@
         };
 
         // --- lock_: 固定の解除（自作モジュール lalapad/ の zmk,behavior-lock-clear） ---
-        // 固定をすべてやめる: 固定（mod_・scr_snap_・tp_lock_）と次のキーまでの待ち、クリックの押しっぱなし（clk_lock_）、
-        // カーソル低速の入れ切り・次のキーまで（cur_slow_toggle・cur_slow_once）、レイヤーの固定（lyr_lock）
+        // 固定をすべてやめる: 固定（cur_slow_・mod_・scr_snap_・tp_ の lock・on・once）と次のキーまでの待ち、
+        // クリックの押しっぱなし（clk_lock_）、レイヤーの固定（lyr_lock）
         lock_clear: lock_clear {
             compatible = "zmk,behavior-lock-clear";
             display-name = "Lock Clr";
@@ -448,6 +469,31 @@
             mode = <LATCH_TOGGLE>;
             bindings = <&tp_arrow>;
         };
+        // 矢印: 固定するだけ（固定していれば何もしない）
+        tp_on_arrow: tp_on_arrow {
+            compatible = "zmk,behavior-latch";
+            display-name = "Arw On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&tp_arrow>;
+        };
+        // 矢印: やめるだけ（次のキーまでの待ちもやめる）
+        tp_off_arrow: tp_off_arrow {
+            compatible = "zmk,behavior-latch";
+            display-name = "Arw Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&tp_arrow>;
+        };
+        // 矢印: 次のキーまで（待っている間にもう一度押すと固定、固定しているときに押すとやめる）
+        tp_once_arrow: tp_once_arrow {
+            compatible = "zmk,behavior-latch";
+            display-name = "Arw Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&tp_arrow>;
+            lock-on-repeat;
+        };
         // ダイヤル: 1 本指で上下が音量、左右がタブ（Ctrl+Shift+Tab・Ctrl+Tab）。
         // 2 本指で上下がウィンドウの切り替え（指を上へ swap_prev・下へ swap_next。このキーを押したレイヤーが切れるか
         // （マウスレイヤーなら、キーとトラックパッドから手を離して 350ms 後）、ほかのキーを押すと、選んだウィンドウに
@@ -462,6 +508,40 @@
             cursor-step = <300>;
             scroll-step = <300>;
             display-name = "TP Dial";
+        };
+        // tp_dial の固定（tp_lock_arrow などと同じ）
+        // ダイヤル: 押すたびに固定する／やめる
+        tp_lock_dial: tp_lock_dial {
+            compatible = "zmk,behavior-latch";
+            display-name = "Dial Lock";
+            #binding-cells = <0>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&tp_dial>;
+        };
+        // ダイヤル: 固定するだけ（固定していれば何もしない）
+        tp_on_dial: tp_on_dial {
+            compatible = "zmk,behavior-latch";
+            display-name = "Dial On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&tp_dial>;
+        };
+        // ダイヤル: やめるだけ（次のキーまでの待ちもやめる）
+        tp_off_dial: tp_off_dial {
+            compatible = "zmk,behavior-latch";
+            display-name = "Dial Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&tp_dial>;
+        };
+        // ダイヤル: 次のキーまで（待っている間にもう一度押すと固定、固定しているときに押すとやめる）
+        tp_once_dial: tp_once_dial {
+            compatible = "zmk,behavior-latch";
+            display-name = "Dial Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&tp_dial>;
+            lock-on-repeat;
         };
         // 一筆書き: 押したまま 1 本指で線を描き、指（またはこのキー）を離すと、描いた向きの並びに合うものを送る。
         // strokes（向きの並び）は全レイヤー共通。bindings は strokes と同じ数・同じ順番（レイヤーごと・左右ごとの書き方は上の tp-keys と同じ）。
@@ -494,6 +574,40 @@
                 ;
             stroke-step = <300>;
             display-name = "TP Draw";
+        };
+        // tp_draw の固定（tp_lock_arrow などと同じ。固定している間は、1 本指で描くたびに、指を離したときに送る）
+        // 一筆書き: 押すたびに固定する／やめる
+        tp_lock_draw: tp_lock_draw {
+            compatible = "zmk,behavior-latch";
+            display-name = "Draw Lock";
+            #binding-cells = <0>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&tp_draw>;
+        };
+        // 一筆書き: 固定するだけ（固定していれば何もしない）
+        tp_on_draw: tp_on_draw {
+            compatible = "zmk,behavior-latch";
+            display-name = "Draw On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&tp_draw>;
+        };
+        // 一筆書き: やめるだけ（次のキーまでの待ちもやめる）
+        tp_off_draw: tp_off_draw {
+            compatible = "zmk,behavior-latch";
+            display-name = "Draw Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&tp_draw>;
+        };
+        // 一筆書き: 次のキーまで（待っている間にもう一度押すと固定、固定しているときに押すとやめる）
+        tp_once_draw: tp_once_draw {
+            compatible = "zmk,behavior-latch";
+            display-name = "Draw Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&tp_draw>;
+            lock-on-repeat;
         };
 
         // --- sym_: 記号（Windows の Alt コードで送るもの。IME の状態やローマ字テーブルに関係なく入る） ---
