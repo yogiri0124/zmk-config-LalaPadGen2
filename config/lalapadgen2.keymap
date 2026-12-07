@@ -13,19 +13,19 @@
 #include <dt-bindings/lalapad/tp_positions.h>
 
 #define DEFAULT_LAYER   0
-#define CONTROL_LAYER   13
+#define CONTROL_LAYER   12
 #define SECONDARY_LAYER 1
 #define TERTIARY_LAYER  2
 #define SYSTEM_LAYER    3
-#define MOUSE_LAYER     4
-#define KANA_LAYER      5
-#define KANA_L_LAYER    6
-#define KANA_R_LAYER    7
-#define KANA_SYM_LAYER  8
-#define LEFT_HAND_LAYER  9
-#define LEFT_HAND2_LAYER 10
-#define LEFT_HAND3_LAYER 11
-#define LEFT_HAND4_LAYER 12
+#define MOUSE_LAYER     13
+#define KANA_LAYER      4
+#define KANA_L_LAYER    5
+#define KANA_R_LAYER    6
+#define KANA_SYM_LAYER  7
+#define LEFT_HAND_LAYER  8
+#define LEFT_HAND2_LAYER 9
+#define LEFT_HAND3_LAYER 10
+#define LEFT_HAND4_LAYER 11
 
 // &mt・&lt: 短く押してから 200ms 以内にもう一度押し続けると、長押しにせずタップを押し続ける（Space の連続入力など）。
 // &mt は今どこにも置いていない（エディタで置いたときの既定）
@@ -1712,14 +1712,14 @@
         COMBO_IME_ON {
             timeout-ms = <30>;
             bindings = <&kp LANG1>;
-            key-positions = <16 17>;
+            key-positions = <16 17 18>;
             layers = <DEFAULT_LAYER>;
             require-prior-idle-ms = <150>;
         };
         COMBO_IME_OFF {
             timeout-ms = <30>;
             bindings = <&kp LANG2>;
-            key-positions = <12 13>;
+            key-positions = <11 12 13>;
             layers = <DEFAULT_LAYER>;
             require-prior-idle-ms = <150>;
         };
@@ -1748,8 +1748,8 @@
             display-name = "Default";
             bindings = <
             &kp F  &kp D  &kp L  &kp W  &kp J  &kp MINUS  &kp P  &kp O  &kp U  &kp DOT
-            &kp S  &kp T  &kp H  &kp C  &kp Y  &kp Q  &kp N  &kp A  &kp E  &kp I
-            &mt2 LSHFT X  &kp K  &kp M  &kp G  &kp V  &kp Z  &kp B  &kp SQT  &kp FSLH  &kp COMMA
+            &kp S  &kp T  &mt LALT H  &mt RSHFT C  &kp Y  &kp Q  &mt RALT N  &mt RGUI A  &kp E  &kp I
+            &kp X  &kp K  &kp M  &kp G  &kp V  &kp Z  &kp B  &kp SQT  &kp FSLH  &kp COMMA
             &none  &none  &kp LALT  &num_mo SECONDARY_LAYER SECONDARY_LAYER  &mt2 LSHFT R  &kp RET  &kp BSPC  &mt2 RCTRL SPACE  &mo TERTIARY_LAYER  &kp RGUI  &none  &none
             &tog CONTROL_LAYER  &kp RIGHT  &kp DOWN  &kp LEFT  &kp UP  &kp UP  &kp LEFT  &kp DOWN  &kp RIGHT  &kana_sw KANA_SW_ON
             &mkp LCLK  &mkp RCLK  &mkp MCLK  &mkp LCLK  &mkp RCLK  &mkp MCLK
@@ -1758,7 +1758,7 @@
         };
 
         layer_id_3: SECONDARY_LAYER {
-            display-name = "secondary_layer";
+            display-name = "secondary";
             bindings = <
             &kp N1  &kp N2  &kp N3  &kp N4  &kp N5  &none  &kp DEL  &sym_tilde_ime  &kp HASH  &none
             &kp N6  &kp N7  &kp N8  &kp N9  &kp N0  &kp DLLR  &sym_ellipsis  &pair_kagi  &pair_nijukagi  &pair_paren
@@ -1771,7 +1771,7 @@
         };
 
         layer_id_4: TERTIARY_LAYER {
-            display-name = "tertiary_layer";
+            display-name = "tertiary";
             bindings = <
             &none  &kp AT  &pair_cquote_ime  &swap_prev  &swap_next  &kp PG_UP  &kp HOME  &kp UP  &kp END  &kp PSCRN
             &kp AMPS  &kp LS(FSLH)  &kp EXCL  &sym_hbar_ime  &none  &kp PG_DN  &kp LEFT  &kp DOWN  &kp RIGHT  &none
@@ -1784,26 +1784,13 @@
         };
 
         layer_id_5: SYSTEM_LAYER {
-            display-name = "system_layer";
+            display-name = "system";
             bindings = <
             &kp F1  &kp F2  &kp F3  &kp F4  &kp F5  &out OUT_TOG  &bt BT_SEL 0  &bt BT_SEL 1  &bt BT_SEL 2  &bt BT_SEL 3
             &kp F6  &kp F7  &kp F8  &kp F9  &kp F10  &sys_reset  &bootloader  &bt BT_CLR  &bt BT_CLR_ALL  &none
             &kp F11  &kp F12  &kp F13  &kp F14  &kp F15  &zip_dyn_scale ZDS_XY ZDS_INC  &zip_dyn_scale ZDS_XY ZDS_DEC  &zip_dyn_scale ZDS_SC ZDS_INC  &zip_dyn_scale ZDS_SC ZDS_DEC  &zip_dyn_scale ZDS_ALL ZDS_RST
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
-            &trans  &trans  &trans  &trans  &trans  &trans
-            &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
-            >;
-        };
-
-        layer_id_6: MOUSE_LAYER {
-            display-name = "mouse_layer";
-            bindings = <
-            &tp_arrow  &kp LC(W)  &kp LC(LS(T))  &kp LC(A)  &none  &kp LC(LS(TAB))  &kp LC(TAB)  &none  &none  &lyr_lock
-            &none  &mkp MCLK  &mkp RCLK  &mkp LCLK  &clk_lock_l  &kp RCTRL  &kp RSHFT  &link_incognito  &tp_draw  &tp_dial
-            &kp LC(Z)  &kp LC(X)  &kp LC(C)  &kp LC(V)  &none  &none  &none  &kp RALT  &none  &none
-            &none  &none  &trans  &trans  &scr_snap_hold  &trans  &trans  &trans  &trans  &trans  &none  &none
-            &trans  &kp RS(RIGHT)  &trans  &kp LS(LEFT)  &kp LC(LS(C))  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             >;
@@ -1922,8 +1909,21 @@
             &kp F11  &kp N6  &kp UP  &kp N9  &kp PG_UP  &kp PG_UP  &kp N9  &kp UP  &kp N6  &kp F11
             &none  &kp LEFT  &kp DOWN  &kp RIGHT  &kp PG_DN  &kp PG_DN  &kp LEFT  &kp DOWN  &kp RIGHT  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
-            &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
+            &trans  &trans  &kp LALT  &trans  &kp LSHFT  &kp RET  &kp BSPC  &mt RCTRL SPACE  &trans  &kp RGUI  &trans  &trans
             &tog CONTROL_LAYER  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
+            &trans  &trans  &trans  &trans  &trans  &trans
+            &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
+            >;
+        };
+
+        layer_id_6: MOUSE_LAYER {
+            display-name = "mouse";
+            bindings = <
+            &tp_arrow  &kp LC(W)  &kp LC(LS(T))  &kp LC(A)  &none  &kp LC(LS(TAB))  &kp LC(TAB)  &none  &none  &lyr_lock
+            &none  &mkp MCLK  &mkp RCLK  &mkp LCLK  &clk_lock_l  &kp RCTRL  &kp RSHFT  &link_incognito  &tp_draw  &tp_dial
+            &kp LC(Z)  &kp LC(X)  &kp LC(C)  &kp LC(V)  &none  &none  &none  &kp RALT  &none  &none
+            &none  &none  &trans  &trans  &scr_snap_hold  &trans  &trans  &trans  &trans  &trans  &none  &none
+            &trans  &kp RS(RIGHT)  &trans  &kp LS(LEFT)  &kp LC(LS(C))  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             >;
