@@ -14,7 +14,8 @@
  * HID のマウスボタンを押す／離す（ZMK の入力リスナーと同じく、入力スレッドで HID を変えて送る）。
  * クリックも同じ列から届くので、「クリック → 押しっぱなし」「押しっぱなし → クリック」の順番が入れ替わらない。
  *
- * 接続先（USB・BLE プロファイル）が変わったときも、押しっぱなしを解除する（同じ列に「全部離して」を並べる）。
+ * 接続先（USB・BLE プロファイル）が変わったときと、固定をすべてやめるキー（zmk,behavior-lock-clear。
+ * mouse_button_toggle_unlock_all）を押したときも、押しっぱなしを解除する（同じ列に「全部離して」を並べる）。
  * ZMK は接続先が変わるとキーボードの状態を消すが、押した数（ZMK のボタンごとの数）は残るので、
  * ここで離して数を合わせる（そうしないと、次に押したときに解除になり、もう一度押すまで押しっぱなしにできない）。
  * 制約: ZMK v0.3.0 は接続先を切り替えるとき、マウスのボタンの「離した」を切り替え前の PC に送らない
@@ -34,6 +35,8 @@
 #include <zmk/event_manager.h>
 #include <zmk/events/endpoint_changed.h>
 #include <zmk/hid.h>
+
+#include "mouse_button_toggle.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
@@ -87,7 +90,7 @@ static void lock_request_callback(struct input_event *evt) {
             set_locked(i, !(locked & BIT(i)));
             changed = true;
         } else if (evt->code == REQUEST_UNLOCK_ALL && (locked & BIT(i))) {
-            LOG_DBG("Mouse button %d unlocked (endpoint change)", i);
+            LOG_DBG("Mouse button %d unlocked (unlock all)", i);
             set_locked(i, false);
             changed = true;
         }
@@ -116,9 +119,11 @@ static void mkp_input_callback(struct input_event *evt) {
 
 INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(MKP_NODE), mkp_input_callback);
 
-/* ---- 接続先の切り替え ---- */
+/* ---- すべて離す（接続先の切り替え、固定をすべてやめるキー） ---- */
 
-static void unlock_all_work_handler(struct k_work *work) { send_request(REQUEST_UNLOCK_ALL, 0); }
+void mouse_button_toggle_unlock_all(void) { send_request(REQUEST_UNLOCK_ALL, 0); }
+
+static void unlock_all_work_handler(struct k_work *work) { mouse_button_toggle_unlock_all(); }
 
 static K_WORK_DEFINE(unlock_all_work, unlock_all_work_handler);
 

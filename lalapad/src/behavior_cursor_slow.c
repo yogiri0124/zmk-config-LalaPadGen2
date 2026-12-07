@@ -40,6 +40,11 @@ bool cursor_slow_is_active(void) {
     return atomic_get(&hold_count) > 0 || atomic_get(&toggled) != 0 || atomic_get(&oneshot) != 0;
 }
 
+void cursor_slow_clear(void) {
+    atomic_set(&toggled, 0);
+    atomic_set(&oneshot, 0);
+}
+
 struct behavior_cursor_slow_config {
     uint8_t mode;
 };

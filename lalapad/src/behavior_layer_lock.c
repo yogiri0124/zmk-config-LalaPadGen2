@@ -3,7 +3,8 @@
  *
  * 押すと、このキーを置いたレイヤー（押したときに、このキーの割り当てが見つかったレイヤー）を固定する。
  * 固定している間は、ほかの操作でそのレイヤーが解除されても、すぐに有効にし直す（&mo のキーを離しても、
- * オートマウスレイヤーの時間切れでも切れない）。もう一度押すと固定をやめて、そのレイヤーを解除する
+ * オートマウスレイヤーの時間切れでも切れない）。もう一度押すか、固定をすべてやめるキー
+ * （zmk,behavior-lock-clear）を押すと、固定をやめて、そのレイヤーを解除する
  * （オートマウスレイヤーが有効にしているレイヤーなら解除はせず、ふだんどおり時間を数え直す）。
  * 一番下のレイヤー（Default）と、conditional_layers が有効・解除するレイヤー（then-layer。数字＋記号でなる
  * システムレイヤーなど）は固定しない（条件で解除されるたびに有効にし直すと、条件の評価と取り合いになるため）。
@@ -54,6 +55,28 @@ void layer_lock_forget(zmk_keymap_layer_id_t layer) {
     }
 }
 
+/* layer の固定をやめて、そのレイヤーを解除する */
+static void unlock_layer(zmk_keymap_layer_id_t layer) {
+    // 先に印を外してから解除する（下の listener が有効にし直さないように）
+    atomic_and(&locked, ~BIT(layer));
+    LOG_DBG("Layer %d unlocked", layer);
+#if IS_ENABLED(CONFIG_ZMK_AUTO_MOUSE_LAYER)
+    if (auto_mouse_layer_unlocked(layer)) {
+        return;
+    }
+#endif
+    zmk_keymap_layer_deactivate(layer);
+}
+
+void layer_lock_unlock_all(void) {
+    const uint32_t layers = atomic_get(&locked);
+    for (zmk_keymap_layer_id_t layer = 0; layer < 32; layer++) {
+        if (layers & BIT(layer)) {
+            unlock_layer(layer);
+        }
+    }
+}
+
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
 static int on_layer_lock_binding_pressed(struct zmk_behavior_binding *binding,
@@ -64,15 +87,7 @@ static int on_layer_lock_binding_pressed(struct zmk_behavior_binding *binding,
         return ZMK_BEHAVIOR_OPAQUE;
     }
     if (layer_lock_is_locked(layer)) {
-        // 先に印を外してから解除する（下の listener が有効にし直さないように）
-        atomic_and(&locked, ~BIT(layer));
-        LOG_DBG("Layer %d unlocked", layer);
-#if IS_ENABLED(CONFIG_ZMK_AUTO_MOUSE_LAYER)
-        if (auto_mouse_layer_unlocked(layer)) {
-            return ZMK_BEHAVIOR_OPAQUE;
-        }
-#endif
-        zmk_keymap_layer_deactivate(layer);
+        unlock_layer(layer);
     } else {
         atomic_or(&locked, BIT(layer));
         zmk_keymap_layer_activate(layer);

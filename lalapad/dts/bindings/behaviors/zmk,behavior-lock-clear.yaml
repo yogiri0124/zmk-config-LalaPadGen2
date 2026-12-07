@@ -1,0 +1,9 @@
+# 固定をすべてやめる behavior（引数なし）。押すと、次をまとめてやめる:
+# zmk,behavior-latch の固定と次のキーまでの待ち、クリックの押しっぱなし（zmk,behavior-mouse-button-toggle）、
+# カーソル低速の入れ切り・次のキーまで（zmk,behavior-cursor-slow）、レイヤーの固定（zmk,behavior-layer-lock）。
+
+description: Release every latch and lock
+
+compatible: "zmk,behavior-lock-clear"
+
+include: zero_param.yaml
