@@ -7,20 +7,23 @@ config ZMK_BEHAVIOR_KANA
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_KANA_ENABLED || DT_HAS_ZMK_BEHAVIOR_KANA_MODE_ENABLED || DT_HAS_ZMK_BEHAVIOR_KANA_SEQ_ENABLED || DT_HAS_ZMK_BEHAVIOR_KANJI_ENABLED)
 
-config ZMK_BEHAVIOR_MOUSE_BUTTON_TOGGLE
-    bool "Mouse button toggle behavior (zmk,behavior-mouse-button-toggle)"
-    default y
-    depends on LALAPAD_CENTRAL && ((DT_HAS_ZMK_BEHAVIOR_MOUSE_BUTTON_TOGGLE_ENABLED || DT_HAS_ZMK_MOUSE_BUTTON_LOCK_INPUT_ENABLED) && ZMK_POINTING)
-
 config ZMK_CURSOR_SLOW
     bool "Cursor slow mode (zmk,behavior-cursor-slow, zmk,input-processor-cursor-slow)"
     default y
     depends on LALAPAD_CENTRAL && ((DT_HAS_ZMK_BEHAVIOR_CURSOR_SLOW_ENABLED || DT_HAS_ZMK_INPUT_PROCESSOR_CURSOR_SLOW_ENABLED) && ZMK_POINTING)
 
 config ZMK_BEHAVIOR_LATCH
-    bool "Latch behavior (zmk,behavior-latch)"
+    bool "Latch behavior (zmk,behavior-latch, zmk,behavior-latch-param)"
     default y
-    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_LATCH_ENABLED)
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_LATCH_ENABLED || DT_HAS_ZMK_BEHAVIOR_LATCH_PARAM_ENABLED)
+
+config ZMK_BEHAVIOR_LATCH_MAX_ACTIVE
+    int "Maximum number of keys latched at the same time"
+    default 16
+    range 1 64
+    depends on ZMK_BEHAVIOR_LATCH
+    help
+      固定の behavior で、同時にオン（固定・次のキーまでの待ち）にしておける中のキーの数。超えた分は固定しない。
 
 config ZMK_BEHAVIOR_LOCK_CLEAR
     bool "Release every latch and lock (zmk,behavior-lock-clear)"

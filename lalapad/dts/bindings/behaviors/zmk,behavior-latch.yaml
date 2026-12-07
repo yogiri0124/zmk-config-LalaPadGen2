@@ -3,6 +3,7 @@
 # （押している間だけ効くキーなら何でも入れられる: &kp LSHFT、&mkp LCLK、&mo 1、&tp_arrow、&cur_slow_hold など）。
 # 状態（オフ・次のキーまで・固定）は中のキーごとに 1 つで、bindings が同じ定義どうしで共有する
 # （mode が ON の定義で固定したものを、OFF・TOGGLE の定義でやめられる）。
+# 引数で中のキーの引数を選ぶ版は zmk,behavior-latch-param。
 # 接続先（USB・Bluetooth のプロファイル）が変わったときと、zmk,behavior-lock-clear のキーを押したときは、すべてやめる。
 
 description: Latch another binding (toggle / on / off / one-shot)
@@ -33,3 +34,8 @@ properties:
     description: >
       このキーを押したレイヤーが解除されたら、やめる（付けなければ、レイヤーが解除されても続く。
       中のキーには Default のレイヤーで押したものとして渡すので、レイヤーの解除で終わる tp_ のキーなども続く）
+  release-on-click:
+    type: boolean
+    description: >
+      中のキーが &mkp のときだけ。固定したのと同じボタンのクリック（ほかのキー・トラックパッドのタップの &mkp）を
+      押したら、やめる（ZMK はマウスボタンを押した数で数えるので、やめないと、クリックしてもボタンが押されたままになる）

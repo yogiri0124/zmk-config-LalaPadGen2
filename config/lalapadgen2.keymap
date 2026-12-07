@@ -7,7 +7,6 @@
 #include <dt-bindings/zmk/pointing.h>
 #include <behaviors/kana.dtsi>
 #include <dt-bindings/kana/kanji.h>
-#include <behaviors/mouse_button_toggle.dtsi>
 #include <dt-bindings/lalapad/cursor_slow.h>
 #include <dt-bindings/lalapad/latch.h>
 #include <dt-bindings/lalapad/tp_keys.h>
@@ -123,30 +122,123 @@
         };
 
         // ===== カスタムキー（エディタで使いたいレイヤーに割り当てる） =====
-        // 名前の頭で種類を分けている（clk_: クリック、cur_: カーソル、mod_: 修飾キー、lock_: 固定の解除、swap_: ウィンドウの切り替え、scr_: スクロール、lyr_: レイヤー、num_: Num Word、link_: Chrome のリンク、tp_: トラックパッドでキー操作、ks_: かなと一緒に打つ記号、pair_: カッコ、sym_: 記号、kj_: 漢字 1 文字、kana_: かな）。
+        // 名前の頭で種類を分けている（clk_: クリック、cur_: カーソル、mod_: 修飾キー、kp_・mkp_・mo_・mmv_・msc_: ZMK 標準のキーの固定、lock_: 固定の解除、swap_: ウィンドウの切り替え、scr_: スクロール、lyr_: レイヤー、num_: Num Word、link_: Chrome のリンク、tp_: トラックパッドでキー操作、ks_: かなと一緒に打つ記号、pair_: カッコ、sym_: 記号、kj_: 漢字 1 文字、kana_: かな）。
         // display-name は ZMK Studio の一覧とキーの上に出る名前（キーの上は 9 文字まで）。
 
-        // --- clk_: クリック押しっぱなし（もう一度押す、または同じボタンのクリックで解除） ---
-        // 左クリック押しっぱなし（旧 D.LCK）
+        // --- clk_: クリックの固定（自作モジュール lalapad/ の zmk,behavior-latch。&mkp を押し続けているのと同じ状態にする） ---
+        // 動きは下の mod_ の固定と同じ（状態はボタンごとに 1 つで、lock・on・off・once で共有する。接続先を切り替えたときと
+        // lock_clear を押したときはやめる）。同じボタンのクリックを押したときもやめる（release-on-click）
+        // clk_lock_: 押すたびに固定する／やめる
+        // 左クリックを固定（旧 D.LCK）
         clk_lock_l: clk_lock_l {
-            compatible = "zmk,behavior-mouse-button-toggle";
+            compatible = "zmk,behavior-latch";
             display-name = "L Lock";
             #binding-cells = <0>;
-            button = <LCLK>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&mkp LCLK>;
+            release-on-click;
         };
-        // 中クリック押しっぱなし（旧 D.MID）
+        // 中クリックを固定（旧 D.MID）
         clk_lock_m: clk_lock_m {
-            compatible = "zmk,behavior-mouse-button-toggle";
+            compatible = "zmk,behavior-latch";
             display-name = "M Lock";
             #binding-cells = <0>;
-            button = <MCLK>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&mkp MCLK>;
+            release-on-click;
         };
-        // 右クリック押しっぱなし（旧 D.RCK）
+        // 右クリックを固定（旧 D.RCK）
         clk_lock_r: clk_lock_r {
-            compatible = "zmk,behavior-mouse-button-toggle";
+            compatible = "zmk,behavior-latch";
             display-name = "R Lock";
             #binding-cells = <0>;
-            button = <RCLK>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&mkp RCLK>;
+            release-on-click;
+        };
+        // clk_on_: 固定するだけ（固定していれば何もしない）
+        // 左クリックを固定するだけ
+        clk_on_l: clk_on_l {
+            compatible = "zmk,behavior-latch";
+            display-name = "L On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&mkp LCLK>;
+            release-on-click;
+        };
+        // 中クリックを固定するだけ
+        clk_on_m: clk_on_m {
+            compatible = "zmk,behavior-latch";
+            display-name = "M On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&mkp MCLK>;
+            release-on-click;
+        };
+        // 右クリックを固定するだけ
+        clk_on_r: clk_on_r {
+            compatible = "zmk,behavior-latch";
+            display-name = "R On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&mkp RCLK>;
+            release-on-click;
+        };
+        // clk_off_: やめるだけ（次のキーまでの待ちもやめる）
+        // 左クリックの固定をやめるだけ
+        clk_off_l: clk_off_l {
+            compatible = "zmk,behavior-latch";
+            display-name = "L Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&mkp LCLK>;
+        };
+        // 中クリックの固定をやめるだけ
+        clk_off_m: clk_off_m {
+            compatible = "zmk,behavior-latch";
+            display-name = "M Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&mkp MCLK>;
+        };
+        // 右クリックの固定をやめるだけ
+        clk_off_r: clk_off_r {
+            compatible = "zmk,behavior-latch";
+            display-name = "R Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&mkp RCLK>;
+        };
+        // clk_once_: 次のキーまで（次のキーを離すまで押したままにする。待っている間にもう一度押すと固定になり、固定しているときに押すとやめる）
+        // 左クリックを次のキーまで（2 回押すと固定）
+        clk_once_l: clk_once_l {
+            compatible = "zmk,behavior-latch";
+            display-name = "L Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&mkp LCLK>;
+            lock-on-repeat;
+            release-on-click;
+        };
+        // 中クリックを次のキーまで（2 回押すと固定）
+        clk_once_m: clk_once_m {
+            compatible = "zmk,behavior-latch";
+            display-name = "M Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&mkp MCLK>;
+            lock-on-repeat;
+            release-on-click;
+        };
+        // 右クリックを次のキーまで（2 回押すと固定）
+        clk_once_r: clk_once_r {
+            compatible = "zmk,behavior-latch";
+            display-name = "R Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&mkp RCLK>;
+            lock-on-repeat;
+            release-on-click;
         };
 
         // --- cur_: カーソル低速（1/3） ---
@@ -337,9 +429,226 @@
             lock-on-repeat;
         };
 
+        // --- 引数で中のキーを選ぶ固定（自作モジュール lalapad/ の zmk,behavior-latch-param） ---
+        // ZMK 標準の、押している間だけ効くキー（&kp・&mkp・&mo・&mmv・&msc）と &num_hold を、引数ごと固定する。
+        // 名前は「中のキーの名前_lock／_on／_off／_once」で、引数は中のキーと同じ（使い方: &kp_lock LSHFT、&mo_once 2）。
+        // 動きは上の mod_ の固定と同じ。状態は中のキーと引数の組ごとに 1 つで、上の名前つきの固定とも共有する
+        // （&kp_off LSHFT は mod_lock_shift の固定もやめる。&mkp_off LCLK は clk_lock_l の固定もやめる）。
+        // &mkp の固定は、同じボタンのクリックを押したときもやめる（release-on-click）。
+        // &mmv・&msc の固定は、ZMK Studio からは割り当てられない（ZMK v0.3.0 の &mmv・&msc に引数の説明がないため）。
+        // &mo の固定は、&mo を押し続けているのと同じ（同じレイヤーの &mo を押して離すと、固定していてもレイヤーは解除される。
+        // レイヤーを確実に固定したいときは lyr_lock）
+        // キー（&kp。修飾キーも文字も）。使い方: &kp_lock LSHFT、&kp_lock A
+        // キー: 押すたびに固定する／やめる
+        kp_lock: kp_lock {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Key Lock";
+            #binding-cells = <1>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&kp>;
+        };
+        // キー: 固定するだけ
+        kp_on: kp_on {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Key On";
+            #binding-cells = <1>;
+            mode = <LATCH_ON>;
+            bindings = <&kp>;
+        };
+        // キー: やめるだけ
+        kp_off: kp_off {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Key Off";
+            #binding-cells = <1>;
+            mode = <LATCH_OFF>;
+            bindings = <&kp>;
+        };
+        // キー: 次のキーまで（2 回押すと固定）
+        kp_once: kp_once {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Key Once";
+            #binding-cells = <1>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&kp>;
+            lock-on-repeat;
+        };
+        // クリック（&mkp）。使い方: &mkp_lock MB4
+        // クリック: 押すたびに固定する／やめる
+        mkp_lock: mkp_lock {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Clk Lock";
+            #binding-cells = <1>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&mkp>;
+            release-on-click;
+        };
+        // クリック: 固定するだけ
+        mkp_on: mkp_on {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Clk On";
+            #binding-cells = <1>;
+            mode = <LATCH_ON>;
+            bindings = <&mkp>;
+            release-on-click;
+        };
+        // クリック: やめるだけ
+        mkp_off: mkp_off {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Clk Off";
+            #binding-cells = <1>;
+            mode = <LATCH_OFF>;
+            bindings = <&mkp>;
+        };
+        // クリック: 次のキーまで（2 回押すと固定）
+        mkp_once: mkp_once {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Clk Once";
+            #binding-cells = <1>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&mkp>;
+            lock-on-repeat;
+            release-on-click;
+        };
+        // レイヤー（&mo）。使い方: &mo_lock SECONDARY_LAYER
+        // レイヤー: 押すたびに固定する／やめる
+        mo_lock: mo_lock {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Lyr Lock";
+            #binding-cells = <1>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&mo>;
+        };
+        // レイヤー: 固定するだけ
+        mo_on: mo_on {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Lyr On";
+            #binding-cells = <1>;
+            mode = <LATCH_ON>;
+            bindings = <&mo>;
+        };
+        // レイヤー: やめるだけ
+        mo_off: mo_off {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Lyr Off";
+            #binding-cells = <1>;
+            mode = <LATCH_OFF>;
+            bindings = <&mo>;
+        };
+        // レイヤー: 次のキーまで（2 回押すと固定）
+        mo_once: mo_once {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Lyr Once";
+            #binding-cells = <1>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&mo>;
+            lock-on-repeat;
+        };
+        // カーソルの移動（&mmv）。使い方: &mmv_lock MOVE_UP
+        // カーソルの移動: 押すたびに固定する／やめる
+        mmv_lock: mmv_lock {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Move Lock";
+            #binding-cells = <1>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&mmv>;
+        };
+        // カーソルの移動: 固定するだけ
+        mmv_on: mmv_on {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Move On";
+            #binding-cells = <1>;
+            mode = <LATCH_ON>;
+            bindings = <&mmv>;
+        };
+        // カーソルの移動: やめるだけ
+        mmv_off: mmv_off {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Move Off";
+            #binding-cells = <1>;
+            mode = <LATCH_OFF>;
+            bindings = <&mmv>;
+        };
+        // カーソルの移動: 次のキーまで（2 回押すと固定）
+        mmv_once: mmv_once {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Move Once";
+            #binding-cells = <1>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&mmv>;
+            lock-on-repeat;
+        };
+        // スクロール（&msc）。使い方: &msc_lock SCRL_DOWN
+        // スクロール: 押すたびに固定する／やめる
+        msc_lock: msc_lock {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Scrl Lock";
+            #binding-cells = <1>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&msc>;
+        };
+        // スクロール: 固定するだけ
+        msc_on: msc_on {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Scrl On";
+            #binding-cells = <1>;
+            mode = <LATCH_ON>;
+            bindings = <&msc>;
+        };
+        // スクロール: やめるだけ
+        msc_off: msc_off {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Scrl Off";
+            #binding-cells = <1>;
+            mode = <LATCH_OFF>;
+            bindings = <&msc>;
+        };
+        // スクロール: 次のキーまで（2 回押すと固定）
+        msc_once: msc_once {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Scrl Once";
+            #binding-cells = <1>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&msc>;
+            lock-on-repeat;
+        };
+        // 数字レイヤー（&num_hold）。使い方: &num_hold_lock SECONDARY_LAYER
+        // 数字レイヤー: 押すたびに固定する／やめる
+        num_hold_lock: num_hold_lock {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Num Lock";
+            #binding-cells = <1>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&num_hold>;
+        };
+        // 数字レイヤー: 固定するだけ
+        num_hold_on: num_hold_on {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Num On";
+            #binding-cells = <1>;
+            mode = <LATCH_ON>;
+            bindings = <&num_hold>;
+        };
+        // 数字レイヤー: やめるだけ
+        num_hold_off: num_hold_off {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Num Off";
+            #binding-cells = <1>;
+            mode = <LATCH_OFF>;
+            bindings = <&num_hold>;
+        };
+        // 数字レイヤー: 次のキーまで（2 回押すと固定）
+        num_hold_once: num_hold_once {
+            compatible = "zmk,behavior-latch-param";
+            display-name = "Num Once";
+            #binding-cells = <1>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&num_hold>;
+            lock-on-repeat;
+        };
+
         // --- lock_: 固定の解除（自作モジュール lalapad/ の zmk,behavior-lock-clear） ---
-        // 固定をすべてやめる: 固定（cur_slow_・mod_・scr_snap_・tp_ の lock・on・once）と次のキーまでの待ち、
-        // クリックの押しっぱなし（clk_lock_）、レイヤーの固定（lyr_lock）
+        // 固定をすべてやめる: 固定（clk_・cur_slow_・mod_・scr_snap_・tp_ と、引数つきの kp_・mkp_・mo_・mmv_・msc_・num_hold_ の
+        // lock・on・once）と次のキーまでの待ち、レイヤーの固定（lyr_lock）
         lock_clear: lock_clear {
             compatible = "zmk,behavior-lock-clear";
             display-name = "Lock Clr";

@@ -2,9 +2,9 @@
  * 固定をすべてやめる behavior（zmk,behavior-lock-clear、引数なし）。
  *
  * 何を固定しているか分からなくなったときに、まとめて元に戻すためのキー。押すと、次をすべてやめる:
- * - 固定の behavior（zmk,behavior-latch）の固定と、次のキーまでの待ち
- * - クリックの押しっぱなし（zmk,behavior-mouse-button-toggle）
- * - カーソル低速の入れ切り・次のキーまで（zmk,behavior-cursor-slow。押している間の分は、キーを離せば終わる）
+ * - 固定の behavior（zmk,behavior-latch・zmk,behavior-latch-param）の固定と、次のキーまでの待ち
+ *   （修飾キー・クリック・カーソル低速・スクロールスナップ・トラックパッドのキー操作などの固定は、どれもこれ）
+ * - カーソル低速の入れ切り・次のキーまで（zmk,behavior-cursor-slow の mode で作ったもの。押している間の分は、キーを離せば終わる）
  * - レイヤーの固定（zmk,behavior-layer-lock。固定をやめて、そのレイヤーを解除する。もう一度押して固定を
  *   やめたときと同じ）
  * ZMK 標準の &tog・&to で切り替えたレイヤー、&sk、&caps_word、Num Word、かなモードは対象にしない。
@@ -20,14 +20,12 @@
 #include "cursor_slow.h"
 #include "latch.h"
 #include "layer_lock.h"
-#include "mouse_button_toggle.h"
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
 static int on_lock_clear_binding_pressed(struct zmk_behavior_binding *binding,
                                          struct zmk_behavior_binding_event event) {
     latch_clear_all();
-    mouse_button_toggle_unlock_all();
     cursor_slow_clear();
     layer_lock_unlock_all();
     return ZMK_BEHAVIOR_OPAQUE;
