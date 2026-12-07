@@ -317,7 +317,7 @@
         };
 
         // --- lock_: 固定の解除（自作モジュール lalapad/ の zmk,behavior-lock-clear） ---
-        // 固定をすべてやめる: 上の固定（mod_・tp_lock_）と次のキーまでの待ち、クリックの押しっぱなし（clk_lock_）、
+        // 固定をすべてやめる: 固定（mod_・scr_snap_・tp_lock_）と次のキーまでの待ち、クリックの押しっぱなし（clk_lock_）、
         // カーソル低速の入れ切り・次のキーまで（cur_slow_toggle・cur_slow_once）、レイヤーの固定（lyr_lock）
         lock_clear: lock_clear {
             compatible = "zmk,behavior-lock-clear";
@@ -349,6 +349,41 @@
             compatible = "zmk,behavior-scroll-snap-hold";
             display-name = "Snap Hold";
             #binding-cells = <0>;
+        };
+        // scr_snap_hold の固定（zmk,behavior-latch。scr_snap_hold を押し続けているのと同じ状態にする。動きは上の mod_ の
+        // 固定と同じ: 状態は 4 つで共有し、接続先を切り替えたときと lock_clear を押したときはやめる）
+        // 押すたびに、そろえたままにする／やめる
+        scr_snap_lock: scr_snap_lock {
+            compatible = "zmk,behavior-latch";
+            display-name = "Snap Lock";
+            #binding-cells = <0>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&scr_snap_hold>;
+        };
+        // そろえたままにするだけ（していれば何もしない）
+        scr_snap_on: scr_snap_on {
+            compatible = "zmk,behavior-latch";
+            display-name = "Snap On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&scr_snap_hold>;
+        };
+        // そろえたままをやめるだけ（次のキーまでの待ちもやめる）
+        scr_snap_off: scr_snap_off {
+            compatible = "zmk,behavior-latch";
+            display-name = "Snap Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&scr_snap_hold>;
+        };
+        // 次のキーまでそろえる（待っている間にもう一度押すと、そろえたままにする。そろえたままのときに押すとやめる）
+        scr_snap_once: scr_snap_once {
+            compatible = "zmk,behavior-latch";
+            display-name = "Snap Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&scr_snap_hold>;
+            lock-on-repeat;
         };
 
         // --- lyr_: レイヤー ---
