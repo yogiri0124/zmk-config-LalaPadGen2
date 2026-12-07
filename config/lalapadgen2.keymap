@@ -111,6 +111,15 @@
             //   require-prior-idle-ms = <125>;
             bindings = <&kp>, <&kp>;
         };
+        mt3: mt3 {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            flavor = "balanced";
+            tapping-term-ms = <280>;
+            quick-tap-ms = <175>;
+            require-prior-idle-ms = <150>;
+            bindings = <&kp>, <&kp>;
+        };
 
         // ===== カスタムキー（エディタで使いたいレイヤーに割り当てる） =====
         // 名前の頭で種類を分けている（clk_: クリック、cur_: カーソル、mod_: 修飾キー、swap_: ウィンドウの切り替え、scr_: スクロール、lyr_: レイヤー、num_: Num Word、link_: Chrome のリンク、tp_: トラックパッドでキー操作、ks_: かなと一緒に打つ記号、pair_: カッコ、sym_: 記号、kj_: 漢字 1 文字、kana_: かな）。
@@ -1710,16 +1719,16 @@
         // Default レイヤーだけ: 16＋17 で IME オン、12＋13 で IME オフ。打っている途中で起きないよう、30ms 以内に
         // 両方を押したときだけ（timeout-ms）、直前のキーから 150ms 以上あけて押したときだけ（require-prior-idle-ms）
         COMBO_IME_ON {
-            timeout-ms = <30>;
+            timeout-ms = <20>;
             bindings = <&kp LANG1>;
-            key-positions = <16 17 18>;
+            key-positions = <16 17>;
             layers = <DEFAULT_LAYER>;
-            require-prior-idle-ms = <150>;
+            require-prior-idle-ms = <300>;
         };
         COMBO_IME_OFF {
-            timeout-ms = <30>;
+            timeout-ms = <20>;
             bindings = <&kp LANG2>;
-            key-positions = <11 12 13>;
+            key-positions = <12 13>;
             layers = <DEFAULT_LAYER>;
             require-prior-idle-ms = <150>;
         };
@@ -1748,9 +1757,9 @@
             display-name = "Default";
             bindings = <
             &kp F  &kp D  &kp L  &kp W  &kp J  &kp MINUS  &kp P  &kp O  &kp U  &kp DOT
-            &kp S  &kp T  &mt LALT H  &mt RSHFT C  &kp Y  &kp Q  &mt RALT N  &mt RGUI A  &kp E  &kp I
+            &kp S  &kp T  &mt3 LALT H  &mt3 RSHFT C  &kp Y  &kp Q  &mt3 RALT N  &mt3 RGUI A  &kp E  &kp I
             &kp X  &kp K  &kp M  &kp G  &kp V  &kp Z  &kp B  &kp SQT  &kp FSLH  &kp COMMA
-            &none  &none  &kp LALT  &num_mo SECONDARY_LAYER SECONDARY_LAYER  &mt2 LSHFT R  &kp RET  &kp BSPC  &mt2 RCTRL SPACE  &mo TERTIARY_LAYER  &kp RGUI  &none  &none
+            &none  &none  &kp LALT  &num_mo SECONDARY_LAYER SECONDARY_LAYER  &mt3 LSHFT R  &kp RET  &kp BSPC  &mt3 RCTRL SPACE  &mo TERTIARY_LAYER  &kp RGUI  &none  &none
             &tog CONTROL_LAYER  &kp RIGHT  &kp DOWN  &kp LEFT  &kp UP  &kp UP  &kp LEFT  &kp DOWN  &kp RIGHT  &kana_sw KANA_SW_ON
             &mkp LCLK  &mkp RCLK  &mkp MCLK  &mkp LCLK  &mkp RCLK  &mkp MCLK
             &mkp MB4  &mkp MB5  &kp LG(TAB)  &kp LG(D)  &kp LCTRL  &mkp MB4  &mkp MB5  &kp LG(TAB)  &kp LG(D)  &kp LCTRL
@@ -1909,7 +1918,7 @@
             &kp F11  &kp N6  &kp UP  &kp N9  &kp PG_UP  &kp PG_UP  &kp N9  &kp UP  &kp N6  &kp F11
             &none  &kp LEFT  &kp DOWN  &kp RIGHT  &kp PG_DN  &kp PG_DN  &kp LEFT  &kp DOWN  &kp RIGHT  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
-            &trans  &trans  &kp LALT  &trans  &kp LSHFT  &kp RET  &kp BSPC  &mt RCTRL SPACE  &trans  &kp RGUI  &trans  &trans
+            &trans  &trans  &kp LALT  &trans  &kp LSHFT  &kp RET  &kp BSPC  &mt3 RCTRL SPACE  &trans  &kp RGUI  &trans  &trans
             &tog CONTROL_LAYER  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
