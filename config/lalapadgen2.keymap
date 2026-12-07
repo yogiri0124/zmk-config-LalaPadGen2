@@ -9,6 +9,7 @@
 #include <dt-bindings/kana/kanji.h>
 #include <behaviors/mouse_button_toggle.dtsi>
 #include <dt-bindings/lalapad/cursor_slow.h>
+#include <dt-bindings/lalapad/latch.h>
 #include <dt-bindings/lalapad/tp_keys.h>
 #include <dt-bindings/lalapad/tp_positions.h>
 
@@ -122,7 +123,7 @@
         };
 
         // ===== カスタムキー（エディタで使いたいレイヤーに割り当てる） =====
-        // 名前の頭で種類を分けている（clk_: クリック、cur_: カーソル、mod_: 修飾キー、swap_: ウィンドウの切り替え、scr_: スクロール、lyr_: レイヤー、num_: Num Word、link_: Chrome のリンク、tp_: トラックパッドでキー操作、ks_: かなと一緒に打つ記号、pair_: カッコ、sym_: 記号、kj_: 漢字 1 文字、kana_: かな）。
+        // 名前の頭で種類を分けている（clk_: クリック、cur_: カーソル、mod_: 修飾キー、lock_: 固定の解除、swap_: ウィンドウの切り替え、scr_: スクロール、lyr_: レイヤー、num_: Num Word、link_: Chrome のリンク、tp_: トラックパッドでキー操作、ks_: かなと一緒に打つ記号、pair_: カッコ、sym_: 記号、kj_: 漢字 1 文字、kana_: かな）。
         // display-name は ZMK Studio の一覧とキーの上に出る名前（キーの上は 9 文字まで）。
 
         // --- clk_: クリック押しっぱなし（もう一度押す、または同じボタンのクリックで解除） ---
@@ -171,34 +172,157 @@
             mode = <CURSOR_SLOW_ONESHOT>;
         };
 
-        // --- mod_: 修飾キー押しっぱなし（もう一度押すと解除） ---
-        // Left Alt 押しっぱなし（旧 A.LCK）
+        // --- mod_: 修飾キーの固定（自作モジュール lalapad/ の zmk,behavior-latch） ---
+        // 固定は、中のキー（bindings）を指で押し続けているのと同じ状態にする。状態（オフ・次のキーまで・固定）は
+        // 中のキーごとに 1 つで、同じ修飾キーの lock・on・off・once で共有する（on で固定したものを off・lock でやめられる）。
+        // 接続先（USB・Bluetooth）を切り替えたときと、lock_clear を押したときは、すべてやめる。
+        // 修飾キー以外も、押している間だけ効くキーなら同じ形で作れる（下の tp_lock_arrow）。
+        // mod_lock_: 押すたびに固定する／やめる
+        // Left Alt を固定（旧 A.LCK）
         mod_lock_alt: mod_lock_alt {
-            compatible = "zmk,behavior-key-lock";
+            compatible = "zmk,behavior-latch";
             display-name = "Alt Lock";
             #binding-cells = <0>;
-            keycode = <LALT>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&kp LALT>;
         };
-        // Left Ctrl 押しっぱなし（旧 C.LCK）
+        // Left Ctrl を固定（旧 C.LCK）
         mod_lock_ctrl: mod_lock_ctrl {
-            compatible = "zmk,behavior-key-lock";
+            compatible = "zmk,behavior-latch";
             display-name = "Ctrl Lock";
             #binding-cells = <0>;
-            keycode = <LCTRL>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&kp LCTRL>;
         };
-        // Left Shift 押しっぱなし（旧 S.LCK）
+        // Left Shift を固定（旧 S.LCK）
         mod_lock_shift: mod_lock_shift {
-            compatible = "zmk,behavior-key-lock";
+            compatible = "zmk,behavior-latch";
             display-name = "Shft Lock";
             #binding-cells = <0>;
-            keycode = <LSHFT>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&kp LSHFT>;
         };
-        // Left GUI（Win）押しっぱなし（旧 W.LCK）
+        // Left GUI（Win） を固定（旧 W.LCK）
         mod_lock_win: mod_lock_win {
-            compatible = "zmk,behavior-key-lock";
+            compatible = "zmk,behavior-latch";
             display-name = "Win Lock";
             #binding-cells = <0>;
-            keycode = <LGUI>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&kp LGUI>;
+        };
+        // mod_on_: 固定するだけ（固定していれば何もしない）
+        // Left Alt を固定するだけ
+        mod_on_alt: mod_on_alt {
+            compatible = "zmk,behavior-latch";
+            display-name = "Alt On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&kp LALT>;
+        };
+        // Left Ctrl を固定するだけ
+        mod_on_ctrl: mod_on_ctrl {
+            compatible = "zmk,behavior-latch";
+            display-name = "Ctrl On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&kp LCTRL>;
+        };
+        // Left Shift を固定するだけ
+        mod_on_shift: mod_on_shift {
+            compatible = "zmk,behavior-latch";
+            display-name = "Shft On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&kp LSHFT>;
+        };
+        // Left GUI（Win） を固定するだけ
+        mod_on_win: mod_on_win {
+            compatible = "zmk,behavior-latch";
+            display-name = "Win On";
+            #binding-cells = <0>;
+            mode = <LATCH_ON>;
+            bindings = <&kp LGUI>;
+        };
+        // mod_off_: やめるだけ（固定も、次のキーまでの待ちもやめる）
+        // Left Alt の固定をやめるだけ
+        mod_off_alt: mod_off_alt {
+            compatible = "zmk,behavior-latch";
+            display-name = "Alt Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&kp LALT>;
+        };
+        // Left Ctrl の固定をやめるだけ
+        mod_off_ctrl: mod_off_ctrl {
+            compatible = "zmk,behavior-latch";
+            display-name = "Ctrl Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&kp LCTRL>;
+        };
+        // Left Shift の固定をやめるだけ
+        mod_off_shift: mod_off_shift {
+            compatible = "zmk,behavior-latch";
+            display-name = "Shft Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&kp LSHFT>;
+        };
+        // Left GUI（Win） の固定をやめるだけ
+        mod_off_win: mod_off_win {
+            compatible = "zmk,behavior-latch";
+            display-name = "Win Off";
+            #binding-cells = <0>;
+            mode = <LATCH_OFF>;
+            bindings = <&kp LGUI>;
+        };
+        // mod_once_: 次のキーまで（次のキーを離したとき、その前に別のキーを押したらそのとき、クリックを離したときに
+        // やめる。ほかの修飾キーは次のキーに数えない。時間では切れない）。待っている間にもう一度押すと固定になり
+        // （lock-on-repeat）、固定しているときに押すとやめる
+        // Left Alt を次のキーまで（2 回押すと固定）
+        mod_once_alt: mod_once_alt {
+            compatible = "zmk,behavior-latch";
+            display-name = "Alt Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&kp LALT>;
+            lock-on-repeat;
+        };
+        // Left Ctrl を次のキーまで（2 回押すと固定）
+        mod_once_ctrl: mod_once_ctrl {
+            compatible = "zmk,behavior-latch";
+            display-name = "Ctrl Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&kp LCTRL>;
+            lock-on-repeat;
+        };
+        // Left Shift を次のキーまで（2 回押すと固定）
+        mod_once_shift: mod_once_shift {
+            compatible = "zmk,behavior-latch";
+            display-name = "Shft Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&kp LSHFT>;
+            lock-on-repeat;
+        };
+        // Left GUI（Win） を次のキーまで（2 回押すと固定）
+        mod_once_win: mod_once_win {
+            compatible = "zmk,behavior-latch";
+            display-name = "Win Once";
+            #binding-cells = <0>;
+            mode = <LATCH_ONESHOT>;
+            bindings = <&kp LGUI>;
+            lock-on-repeat;
+        };
+
+        // --- lock_: 固定の解除（自作モジュール lalapad/ の zmk,behavior-lock-clear） ---
+        // 固定をすべてやめる: 上の固定（mod_・tp_lock_）と次のキーまでの待ち、クリックの押しっぱなし（clk_lock_）、
+        // カーソル低速の入れ切り・次のキーまで（cur_slow_toggle・cur_slow_once）、レイヤーの固定（lyr_lock）
+        lock_clear: lock_clear {
+            compatible = "zmk,behavior-lock-clear";
+            display-name = "Lock Clr";
+            #binding-cells = <0>;
         };
 
         // --- swap_: ウィンドウの切り替え（Alt+Tab。自作モジュール lalapad/ の zmk,behavior-alt-tab） ---
@@ -278,6 +402,16 @@
             cursor-step = <150>;
             scroll-step = <300>;
             display-name = "TP Arrow";
+        };
+        // 矢印を固定: 押すたびに、tp_arrow を押し続けているのと同じ状態にする／やめる（zmk,behavior-latch）。
+        // レイヤーのキーを離しても続く（レイヤーと一緒に終わらせるなら release-with-layer; を足す）。
+        // 接続先を切り替えたときと、lock_clear を押したときもやめる
+        tp_lock_arrow: tp_lock_arrow {
+            compatible = "zmk,behavior-latch";
+            display-name = "Arw Lock";
+            #binding-cells = <0>;
+            mode = <LATCH_TOGGLE>;
+            bindings = <&tp_arrow>;
         };
         // ダイヤル: 1 本指で上下が音量、左右がタブ（Ctrl+Shift+Tab・Ctrl+Tab）。
         // 2 本指で上下がウィンドウの切り替え（指を上へ swap_prev・下へ swap_next。このキーを押したレイヤーが切れるか
@@ -1659,12 +1793,12 @@
         };
 
         // --- sym_: 記号（Mozkey のローマ字テーブル経由） ---
-        // … を入力。Mozkey の z. で … にする
+        // …… （三点リーダー2つ）を入力。Mozkey の z. で … にするのを2回送る
         sym_ellipsis: sym_ellipsis {
             compatible = "zmk,behavior-kana-seq";
-            display-name = "…";
+            display-name = "……";
             #binding-cells = <0>;
-            keys = <Z DOT>;
+            keys = <Z DOT Z DOT>;
             ime-on;
         };
         // ―― （ホリゾンタルバー2つ。ダッシュ）を入力。ローマ字テーブルの z= で ― にするのを2回送る。

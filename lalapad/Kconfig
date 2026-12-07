@@ -17,10 +17,15 @@ config ZMK_CURSOR_SLOW
     default y
     depends on LALAPAD_CENTRAL && ((DT_HAS_ZMK_BEHAVIOR_CURSOR_SLOW_ENABLED || DT_HAS_ZMK_INPUT_PROCESSOR_CURSOR_SLOW_ENABLED) && ZMK_POINTING)
 
-config ZMK_BEHAVIOR_KEY_LOCK
-    bool "Key lock behavior (zmk,behavior-key-lock)"
+config ZMK_BEHAVIOR_LATCH
+    bool "Latch behavior (zmk,behavior-latch)"
     default y
-    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_KEY_LOCK_ENABLED)
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_LATCH_ENABLED)
+
+config ZMK_BEHAVIOR_LOCK_CLEAR
+    bool "Release every latch and lock (zmk,behavior-lock-clear)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_LOCK_CLEAR_ENABLED)
 
 config ZMK_AUTO_MOUSE_LAYER
     bool "Auto mouse layer input processor (zmk,input-processor-auto-mouse-layer)"

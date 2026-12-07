@@ -16,7 +16,7 @@
  * PC から届いている Num Lock の点灯状態（HID インジケーター）を見て、オフのときだけ
  * 前後で Num Lock を押して一時的にオンにし、送り終わったら元に戻す。
  *
- * - Alt（左右どちらか）がすでに押されている間（Alt キーを押したまま、mod_lock_alt で押しっぱなし など）は
+ * - Alt（左右どちらか）がすでに押されている間（Alt キーを押したまま、mod_lock_alt などで固定 など）は
  *   送らずに捨てる。ZMK は押した数で修飾キーを数えるので、ここで Alt を離しても PC 側の Alt は離れず、
  *   Alt コードの区切りがつかない（2つ目以降の値が1つ目に続いて打たれ、違う文字になる）ため。
  *   Win（左右どちらか）が押されている間も、送らずに捨てる（Win+Alt+数字などのショートカットになるため。
@@ -30,7 +30,7 @@
  *   かな入力のモジュールがないビルドでは、すぐに送り始める。
  * - かな配列モードの解除処理中に押されたら、送らずに捨てる（&kana_key・記号のキーと同じ。commit-ime の
  *   IME オンが、解除の IME オフの後に送られないように）。
- * - 送っている間は、押している Shift・Ctrl（&sk・mod_lock_* を含む）を PC へ送るレポートから隠す
+ * - 送っている間は、押している Shift・Ctrl（&sk、mod_lock_* などの固定を含む）を PC へ送るレポートから隠す
  *   （ZMK の masked modifiers。隠すのは KANA_MASKED_MODS）。Shift を押したままだと Windows はテンキーを
  *   矢印キーなどとして扱い、Ctrl を押したままだと Ctrl+Alt+数字になるため。Alt・Win は隠さない
  *   （自分の Alt は隠せず、押している Alt・Win は上のとおり送らずに捨てる）。
@@ -48,14 +48,16 @@
  *     いなければ、預かった分をすべて通し、目印が処理されて送り始めるまでは預からない。
  *   - 例外として、PC 側ですでに押されているキーの「離す」で、同じキーのイベントが待ち行列に
  *     （通している最中のものも含めて）ないものは、預からずにそのまま通す（送信を始める前から押して
- *     いたキーが、押しっぱなしのまま Alt と重ならないように）。PC 側で押されているキーは、この
+ *     いたキーが、押しっぱなしのまま Alt と重ならないように）。固定の behavior の「次のキーまで」が離す
+ *     修飾キーは、預かっている入力があれば、その後ろに並べる（alt_code_keep_release_order）。PC 側で押されているキーは、この
  *     listener を通った入力と、預かって通し終えた入力から数えておく（held）。
  *   - 待ち行列（MAX_CAPTURED 件）があふれたら、その分は預からずにそのまま通す（1回の送信の間に
  *     これほどの入力は届かないので、あふれたときの順番の崩れには備えない）。
  *   - 制約: 送信中（数十〜数百 ms）に押したキーの behavior は、押した時点の PC 側の状態（押されている
  *     修飾キーなど）を見る。預かった入力はまだ反映されていないので、mod-morph や &kt のように押した
  *     時点の修飾キーの状態で動きを変える behavior は、送信中に押すと違う動きになることがある
- *     （このキーマップでは使っていない。自作の key-lock は自分で状態を持つので影響を受けない）。
+ *     （このキーマップでは使っていない。自作の固定の behavior（zmk,behavior-latch）は
+ *     自分で状態を持つので影響を受けない）。
  *   - 自分で送るキーは、ZMK の hold-tap・sticky key と自作モジュールのキー入力の listener に届かない（hold-tap の
  *     quick-tap の判定や、auto mouse の「直前のキー入力」には数えられない。auto mouse は、送信中かを
  *     alt_code_is_sending で見る）。
@@ -308,6 +310,11 @@ static bool is_own(const struct zmk_keycode_state_changed *ev) {
 bool alt_code_is_own_event(const struct zmk_keycode_state_changed *ev) { return is_own(ev); }
 
 bool alt_code_is_sending(void) { return busy; }
+
+/* 預かっている入力があれば、「離す」もその後ろに並べる（alt_code.h） */
+static bool keep_release_order;
+
+void alt_code_keep_release_order(bool on) { keep_release_order = on; }
 
 /* 送信を始める: ここからのほかのキー入力を預かる */
 static void start_capturing(void) {
@@ -595,10 +602,13 @@ static int alt_code_keycode_listener(const zmk_event_t *eh) {
     k_spinlock_key_t key = k_spin_lock(&capture_lock);
     if (!capturing) {
         track_held(ev);
-    } else if (!ev->state && find_held(ev) != NULL && !same_key_queued(ev)) {
+    } else if (!ev->state && find_held(ev) != NULL && !same_key_queued(ev) &&
+               !(keep_release_order && captured_count > 0)) {
         // PC 側で押されているキーの「離す」で、同じキーのイベントが待ち行列にないもの: そのまま通す
         // （送信を始める前から押していたキーが、Alt と重なって押しっぱなしにならないように）。
-        // 同じキーのイベントが待っていれば、それを追い越さないよう後ろに並べる（下）
+        // 同じキーのイベントが待っていれば、それを追い越さないよう後ろに並べる（下）。
+        // 固定の「次のキーまで」が修飾キーを離すとき（keep_release_order）も、預かっている入力があれば後ろに並べる
+        // （先に預けたキーに修飾キーがかかったまま通るように）
         track_held(ev);
     } else if (captured_count < MAX_CAPTURED) {
         // 「押す」と、それ以外の「離す」: 届いた順に後ろに並べる

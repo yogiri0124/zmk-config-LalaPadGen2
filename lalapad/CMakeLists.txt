@@ -1,4 +1,4 @@
-# このリポジトリの自作モジュール（かな入力・記号キー・漢字入力、マウスボタン・キーの押しっぱなし切り替え、カーソル低速、
+# このリポジトリの自作モジュール（かな入力・記号キー・漢字入力、マウスボタンの押しっぱなし切り替え、キーの固定・固定の解除、カーソル低速、
 # オートマウスレイヤー、レイヤーの固定、Num Word、Alt コード入力、ウィンドウの切り替え、スクロールスナップの切り替え、
 # トラックパッドをキー操作に変えるモード、キー位置の送信、
 # トラックパッドのキー位置の出来事の中継）。
@@ -26,10 +26,7 @@ endif()
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_MOUSE_BUTTON_TOGGLE app PRIVATE
   src/behavior_mouse_button_toggle.c
 )
-target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_KEY_LOCK app PRIVATE
-  src/behavior_key_lock.c
-)
-# ウィンドウの切り替え・Num Word は、Alt コードより前に足す: Alt コードは送っている間のキー入力を預かり、送り終えて
+# ウィンドウの切り替え・Num Word・キーの固定は、Alt コードより前に足す: Alt コードは送っている間のキー入力を預かり、送り終えて
 # から自分の listener の次から通し直すので、後ろにあると、預けられた入力を（自分が送ったものも含めて）後から見て、
 # 届いた時点と違う状態で判定してしまう。前にあれば、どの入力も届いた時点で見る（Alt コードが自分で送るキーは、
 # ZMK 本体の hold-tap・sticky key より後から流すので、自作モジュールの listener には届かない。どちらもないビルドでは
@@ -39,6 +36,12 @@ target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_ALT_TAB app PRIVATE
 )
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_WORD_LAYER app PRIVATE
   src/behavior_word_layer.c
+)
+target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_LATCH app PRIVATE
+  src/behavior_latch.c
+)
+target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_LOCK_CLEAR app PRIVATE
+  src/behavior_lock_clear.c
 )
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_ALT_CODE app PRIVATE
   src/behavior_alt_code.c
