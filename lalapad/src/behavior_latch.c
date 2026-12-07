@@ -21,7 +21,7 @@
  * 修飾キーは次のキーに数えない（待ちを重ねたり、ほかの修飾キーと組み合わせたりできる）。
  * キーコードを送らないキー（レイヤーのキーなど）も数えない。クリック（&mkp。トラックパッドのタップも含む）は、
  * ボタンを離したときに、そのボタンを押す前からの待ちをやめる（Ctrl を次のキーまでにしてクリックすると、
- * Ctrl+クリックになる）。
+ * Ctrl+クリックになる。待ちにしたことを、クリックと同じ入力の列に目印として並べて、前後を見分ける）。
  * 時間では切らない。
  *
  * 次のときは、すべてオフにする:
@@ -42,6 +42,7 @@
  * 預けられた入力の後ろに並べてもらう（alt_code_keep_release_order。次のキーを追い越して離さない）。
  *
  * 状態はシステムワークキューで触る（behavior のコールバック、listener、接続先の切り替え・クリックのワーク）。
+ * クリックは入力スレッドで見て、やめるのはワークに回す。
  */
 
 #define DT_DRV_COMPAT zmk_behavior_latch
@@ -105,12 +106,22 @@ struct latch_slot {
     bool release_with_layer;
     uint16_t key_page;
     uint32_t key_id;
-    /* 待ちにしたときの arm_seq（クリックより前に待ちにしたものだけを、そのクリックでやめる） */
-    atomic_val_t arm_seq;
+    /* 待ちにしたときの番号（クリックより前に待ちにしたものだけを、そのクリックでやめる） */
+    uint32_t arm_seq;
 };
 
-/* 待ちにするたびに増やす番号（クリックの入力スレッドからも読む） */
-static atomic_t arm_seq;
+/* クリックで「次のキーまで」をやめる（&mkp の入力デバイスを見る） */
+#define LATCH_WATCH_CLICKS (IS_ENABLED(CONFIG_ZMK_POINTING) && DT_NODE_EXISTS(DT_NODELABEL(mkp)))
+
+#if LATCH_WATCH_CLICKS
+#define MKP_DEV DEVICE_DT_GET(DT_NODELABEL(mkp))
+/* 「待ちにした」の目印の code（INPUT_EV_MSC。ほかのモジュールは &mkp の入力デバイスに INPUT_EV_MSC を出さない） */
+#define LATCH_MARK_CODE 0x4C
+static void mark_armed(uint32_t seq);
+#endif
+
+/* 待ちにするたびに増やす番号（システムワークキューでだけ触る。0 は「まだない」） */
+static uint32_t arm_seq;
 
 /* 中のキーごとに 1 つ（インスタンスの数を超えない） */
 static struct latch_slot slots[DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT)];
@@ -180,7 +191,12 @@ static void set_on(struct latch_slot *slot, enum latch_state state,
         slot->event.layer = zmk_keymap_layer_default();
     }
     slot->end_after_invoke = false;
-    slot->arm_seq = atomic_inc(&arm_seq) + 1;
+    if (state == STATE_PENDING) {
+        slot->arm_seq = ++arm_seq;
+#if LATCH_WATCH_CLICKS
+        mark_armed(slot->arm_seq);
+#endif
+    }
     invoke(slot, true, event->timestamp);
     if (slot->end_after_invoke) {
         set_off(slot, event->timestamp);
@@ -321,22 +337,35 @@ ZMK_SUBSCRIPTION(behavior_latch, zmk_keycode_state_changed);
 ZMK_SUBSCRIPTION(behavior_latch, zmk_layer_state_changed);
 ZMK_SUBSCRIPTION(behavior_latch, zmk_endpoint_changed);
 
-#if IS_ENABLED(CONFIG_ZMK_POINTING) && DT_NODE_EXISTS(DT_NODELABEL(mkp))
+#if LATCH_WATCH_CLICKS
 
-/* ボタンを押した時点の arm_seq（入力スレッドで書く） */
-static atomic_t click_press_seq;
-/* 離したクリックが使った範囲: ここまでの番号で待ちにしたものをやめる（入力スレッドで書き、ワークで読む） */
+/* 待ちにしたことを、クリックと同じ入力の列（&mkp の入力デバイス）に並べる。&mkp のクリックは、キーと同じ
+ * システムワークキューから入力の列に入るので、列の中では「待ちにした」とクリックが操作した順に並ぶ
+ * （入力スレッドが列を処理するのが遅れても、前後は変わらない）。目印は ZMK の入力リスナーが何もしない入力
+ * （INPUT_EV_MSC、同期なし）で、value に待ちにした番号を入れる */
+static void mark_armed(uint32_t seq) {
+    input_report(MKP_DEV, INPUT_EV_MSC, LATCH_MARK_CODE, (int32_t)seq, false, K_FOREVER);
+}
+
+/* ここから下の 3 つは入力スレッドでだけ触る */
+/* 列の中で、ここまでに届いた「待ちにした」の番号 */
+static uint32_t marked_seq;
+/* ボタンごとの、押した時点の marked_seq */
+static uint32_t press_seq[ZMK_HID_MOUSE_NUM_BUTTONS];
+/* 離したクリックが使った範囲: この番号までに待ちにしたものをやめる（入力スレッドで書き、ワークで読む） */
 static atomic_t click_used_seq;
 
-/* クリックを離した: そのクリックを押す前から次のキーを待っていたものをやめる（クリックに使った）。
- * クリックの後で待ちにしたものは、ワークが遅れて走っても、やめない */
+/* 番号は一周しない前提で、差で比べる（a が b 以降なら true） */
+static bool seq_reached(uint32_t a, uint32_t b) { return (int32_t)(a - b) >= 0; }
+
+/* クリックを離した: そのボタンを押す前から次のキーを待っていたものをやめる（クリックに使った）。
+ * クリックの後で待ちにしたものは、やめない */
 static void click_work_handler(struct k_work *work) {
     const int64_t now = k_uptime_get();
-    const atomic_val_t used = atomic_get(&click_used_seq);
+    const uint32_t used = (uint32_t)atomic_get(&click_used_seq);
     for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
-        // 番号は一周しない前提で、差で比べる
         if (slots[i].used && !slots[i].busy && slots[i].state == STATE_PENDING &&
-            (int32_t)((uint32_t)used - (uint32_t)slots[i].arm_seq) >= 0) {
+            seq_reached(used, slots[i].arm_seq)) {
             set_off(&slots[i], now);
         }
     }
@@ -344,23 +373,31 @@ static void click_work_handler(struct k_work *work) {
 
 static K_WORK_DEFINE(click_work, click_work_handler);
 
-/* &mkp のクリック（入力スレッド）。状態はシステムワークキューで触るので、ワークに回す */
+/* &mkp の入力（入力スレッド）。状態はシステムワークキューで触るので、やめるのはワークに回す */
 static void latch_mkp_input_callback(struct input_event *evt) {
+    if (evt->type == INPUT_EV_MSC && evt->code == LATCH_MARK_CODE) {
+        marked_seq = (uint32_t)evt->value;
+        return;
+    }
     if (evt->type != INPUT_EV_KEY || evt->code < INPUT_BTN_0 ||
         evt->code >= INPUT_BTN_0 + ZMK_HID_MOUSE_NUM_BUTTONS) {
         return;
     }
+    const int button = evt->code - INPUT_BTN_0;
     if (evt->value != 0) {
-        atomic_set(&click_press_seq, atomic_get(&arm_seq));
-    } else {
-        atomic_set(&click_used_seq, atomic_get(&click_press_seq));
-        k_work_submit(&click_work);
+        press_seq[button] = marked_seq;
+        return;
     }
+    // 先に離した別のクリックより前の範囲には戻さない
+    if (!seq_reached((uint32_t)atomic_get(&click_used_seq), press_seq[button])) {
+        atomic_set(&click_used_seq, (atomic_val_t)press_seq[button]);
+    }
+    k_work_submit(&click_work);
 }
 
-INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(DT_NODELABEL(mkp)), latch_mkp_input_callback);
+INPUT_CALLBACK_DEFINE(MKP_DEV, latch_mkp_input_callback);
 
-#endif // IS_ENABLED(CONFIG_ZMK_POINTING) && DT_NODE_EXISTS(DT_NODELABEL(mkp))
+#endif // LATCH_WATCH_CLICKS
 
 #define LATCH_INST(n)                                                                              \
     BUILD_ASSERT(DT_INST_PROP_LEN(n, bindings) == 1, "latch: bindings must have exactly one key"); \
