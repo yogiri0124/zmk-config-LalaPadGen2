@@ -2,7 +2,7 @@
  * 固定をすべてやめる behavior（zmk,behavior-lock-clear、引数なし）。
  *
  * 何を固定しているか分からなくなったときに、まとめて元に戻すためのキー。押すと、次をすべてやめる:
- * - 固定の behavior（zmk,behavior-latch・zmk,behavior-latch-param）の固定と、次のキーまでの待ち
+ * - 固定の behavior（zmk,behavior-latch）の固定と、次のキーまでの待ち
  *   （修飾キー・クリック・カーソル低速・スクロールスナップ・トラックパッドのキー操作などの固定は、どれもこれ）
  * - カーソル低速の入れ切り・次のキーまで（zmk,behavior-cursor-slow の mode で作ったもの。押している間の分は、キーを離せば終わる）
  * - レイヤーの固定（zmk,behavior-layer-lock。固定をやめて、そのレイヤーを解除する。もう一度押して固定を

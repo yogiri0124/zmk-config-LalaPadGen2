@@ -1,41 +1,27 @@
-# ほかのキー（bindings に書いた 1 つ）を、指で押し続けているのと同じ状態にする behavior（引数なし）。
-# 固定するときに中のキーの「押した」を、やめるときに「離した」を送るだけで、中のキーが何かは見ない
-# （押している間だけ効くキーなら何でも入れられる: &kp LSHFT、&mkp LCLK、&mo 1、&tp_arrow、&cur_slow_hold など）。
-# 状態（オフ・次のキーまで・固定）は中のキーごとに 1 つで、bindings が同じ定義どうしで共有する
-# （mode が ON の定義で固定したものを、OFF・TOGGLE の定義でやめられる）。
-# 引数で中のキーの引数を選ぶ版は zmk,behavior-latch-param。
+# 固定の behavior（引数 2 つ: 対象の番号、対象に渡す引数）。
+# 形（mode）ごとに 1 つずつ定義して、どの対象にも使う: &lock LT_KP LSHFT、&once LT_MKP LCLK、&on LT_TP_DIAL 0。
+# 対象は zmk,latch-targets の子ノードに並べる（番号は書いた順に 0 から。引数を使わない対象には 0 を書く）。
+# 状態（オフ・次のキーまで・固定）は、対象と引数の組ごとに 1 つで、どの形のキーからも同じ状態を見る
+# （on で固定したものを off・lock でやめられる）。
 # 接続先（USB・Bluetooth のプロファイル）が変わったときと、zmk,behavior-lock-clear のキーを押したときは、すべてやめる。
 
-description: Latch another binding (toggle / on / off / one-shot)
+description: Latch a target (hold / toggle / on / off / one-shot)
 
 compatible: "zmk,behavior-latch"
 
-include: zero_param.yaml
+include: two_param.yaml
 
 properties:
-  bindings:
-    type: phandle-array
-    required: true
-    description: 中のキー（1 つ。押している間だけ効くもの）
   mode:
     type: int
     required: true
-    enum: [1, 2, 3, 4]
+    enum: [1, 2, 3, 4, 5]
     description: >
       LATCH_TOGGLE（押すたびに固定する／やめる）/ LATCH_ON（固定するだけ）/ LATCH_OFF（やめるだけ）/
       LATCH_ONESHOT（次のキーまで。次のキーを離したとき、その前に別のキーを押したらそのとき、または
-      クリックを離したときにやめる。修飾キーは次のキーに数えない。固定しているときに押すとやめる）
+      クリックを離したときにやめる。修飾キーは次のキーに数えない。固定しているときに押すとやめる）/
+      LATCH_HOLD（押している間だけオンにする）
       （dt-bindings/lalapad/latch.h）
   lock-on-repeat:
     type: boolean
     description: LATCH_ONESHOT で、次のキーを待っている間にもう一度押したら固定にする（付けなければ待ちのまま）
-  release-with-layer:
-    type: boolean
-    description: >
-      このキーを押したレイヤーが解除されたら、やめる（付けなければ、レイヤーが解除されても続く。
-      中のキーには Default のレイヤーで押したものとして渡すので、レイヤーの解除で終わる tp_ のキーなども続く）
-  release-on-click:
-    type: boolean
-    description: >
-      中のキーが &mkp のときだけ。固定したのと同じボタンのクリック（ほかのキー・トラックパッドのタップの &mkp）を
-      押したら、やめる（ZMK はマウスボタンを押した数で数えるので、やめないと、クリックしてもボタンが押されたままになる）
