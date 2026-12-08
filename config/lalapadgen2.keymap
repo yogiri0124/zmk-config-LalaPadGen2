@@ -311,6 +311,13 @@
             ignore-numbers;
             ignore-modifiers;
             exit-layers = <TERTIARY_LAYER>;
+            continue-positions = <1 2 3 11 12 13 21 22 23 36 67>;
+        };
+        // 見本（ビルドの確認用）: 位置だけで決める定義
+        pos_word: pos_word {
+            compatible = "zmk,behavior-word-layer";
+            #binding-cells = <1>;
+            continue-positions = <0 1 2 3 4 10 11 12 13 14>;
         };
 
         // 33 の長押し: 押している間だけ数字レイヤー（&mo と同じ）。Num Word の間に押したら、Num Word を引き継ぐ
