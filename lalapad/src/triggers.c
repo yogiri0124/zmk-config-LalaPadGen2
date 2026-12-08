@@ -8,10 +8,14 @@
  * - 出来事の中身は使わず、いまの状態を取り直して比べる（出来事が届く順番や、届くスレッドに頼らないように。
  *   見直しはシステムワークキューのワークで行う）。同じワークの中で有効にしてすぐ解除されたレイヤーなど、
  *   見直す前に元に戻った状態では、何も出さない。
- * - キーは ZMK の behavior の列（zmk_behavior_queue。マクロと同じ列）に預ける。出るのは、きっかけの出来事の
- *   処理が終わった後。押したままにはできない。列がいっぱいで「押す」を預けられなかった件は「変わっていない」ままにして、
- *   RETRY_MS 後に見直す。「押す」だけ預けられた件は、出したものとして扱い、「離す」を、預けられるまで預け直す
- *   （その間に状態が元に戻っても、必ず離す）。
+ * - キーは、キーを押したときと同じ呼び方で、ここから直接呼ぶ（押す → tap-ms 後に離す → wait-ms 後に次の件）。
+ *   ZMK の behavior の列（zmk_behavior_queue）には預けない: 預けると、呼ばれたときに自分で送信の列に並べるキー
+ *   （&text・&kana_key・&seq など）の打鍵が、後ろに預けたほかの件のキーより後になり、出る順番と、直前の文字の
+ *   履歴（&ctx）の順番が食い違う。直接呼べば、キーを順に押したときと同じ順番・同じ扱いになる（列がいっぱいで
+ *   預けられないこともない）。
+ * - 件は 1 つずつ進める: 1 件のキーを離して wait-ms たってから、表の上から順に、前に見たときと変わった件を探して、
+ *   その件のキーを出す（同じ出来事で変わった件は、表に書いた順に出る）。状態は、その件の番が来たときに取り直す
+ *   （待っている間に元に戻った件は、出さない）。押したままにはできない。
  * - キーは、キーマップにない位置（TRIGGER_POSITION）で、Default のレイヤーのキーとして呼ぶ。
  * - 件のキーが、別の件の状態を変えてもよい（次の見直しで出る）。互いに打ち消し合う件を書くと、出し続ける。
  * - 起動のときは、どの件も「成り立っていない」から始め、BOOT_DELAY_MS 後に 1 回目の見直しをする
@@ -28,7 +32,6 @@
 
 #include <zmk/activity.h>
 #include <zmk/behavior.h>
-#include <zmk/behavior_queue.h>
 #include <zmk/endpoints.h>
 #include <zmk/event_manager.h>
 #include <zmk/events/activity_state_changed.h>
@@ -62,9 +65,8 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define MAX_STATES 8
 /* キーを呼ぶときに渡すキー位置（キーマップにない位置。件ごとに分ける） */
 #define TRIGGER_POSITION(i) (ZMK_KEYMAP_LEN + 0x2000 + (i))
-/* 起動してから 1 回目の見直しまでの時間、列がいっぱいだったときに見直すまでの時間 */
+/* 起動してから 1 回目の見直しまでの時間 */
 #define BOOT_DELAY_MS 1000
-#define RETRY_MS 100
 
 struct trigger {
     const uint32_t *states;
@@ -169,85 +171,79 @@ static bool trigger_holds(const struct trigger *t) {
     return t->all;
 }
 
-/* 「押す」だけ預けられたキー（列がいっぱいだった）。その「離す」は、状態がどう変わっても、預けられるまで必ず預け直す
- * （NULL なら、ない） */
-static const struct zmk_behavior_binding *release_owed[ARRAY_SIZE(triggers)];
+/* いま押しているキー（NULL なら、押していない）と、押したときの出来事（離すときも同じものを渡す） */
+static const struct zmk_behavior_binding *pressed;
+static struct zmk_behavior_binding_event pressed_event;
+/* 次に進めてよい時刻（押してから tap-ms、離してから wait-ms。それより前に呼ばれたら、待ち直す） */
+static int64_t next_ms;
 
-static struct zmk_behavior_binding_event trigger_event(size_t index) {
-    return (struct zmk_behavior_binding_event){
-        .layer = zmk_keymap_layer_default(),
-        .position = TRIGGER_POSITION(index),
-        .timestamp = k_uptime_get(),
-#if IS_ENABLED(CONFIG_ZMK_SPLIT)
-        .source = ZMK_POSITION_STATE_CHANGE_SOURCE_LOCAL,
-#endif
-    };
+static void run_work_cb(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(run_work, run_work_cb);
+
+static void invoke(bool press) {
+    const int err = zmk_behavior_invoke_binding(pressed, pressed_event, press);
+    if (err < 0) {
+        LOG_WRN("triggers: failed to %s %s (err %d)", press ? "press" : "release",
+                pressed->behavior_dev, err);
+    }
 }
 
-/* 預けそこねた「離す」を預ける。まだ残っていれば false */
-static bool settle_release(size_t index) {
-    if (release_owed[index] == NULL) {
-        return true;
-    }
-    const struct zmk_behavior_binding_event event = trigger_event(index);
-    if (zmk_behavior_queue_add(&event, *release_owed[index], false, WAIT_MS) < 0) {
-        return false;
-    }
-    release_owed[index] = NULL;
-    return true;
+/* 次の段へ進むのを delay_ms 後に予約する */
+static void step_after(uint32_t delay_ms) {
+    next_ms = k_uptime_get() + delay_ms;
+    k_work_reschedule(&run_work, K_MSEC(delay_ms));
 }
 
-/* キーを 1 回出す（列に預ける）。「押す」を預けられなければ false（何も預けていない）。
- * 「押す」だけ預けられたときは true（出したものとして扱い、「離す」は release_owed に残して預け直す） */
-static bool tap(size_t index, const struct zmk_behavior_binding *binding) {
-    const struct zmk_behavior_binding_event event = trigger_event(index);
-    if (zmk_behavior_queue_add(&event, *binding, true, TAP_MS) < 0) {
-        return false;
-    }
-    if (zmk_behavior_queue_add(&event, *binding, false, WAIT_MS) < 0) {
-        LOG_WRN("triggers: behavior queue is full");
-        release_owed[index] = binding;
-    }
-    return true;
-}
-
-static void evaluate_work_cb(struct k_work *work);
-static K_WORK_DELAYABLE_DEFINE(evaluate_work, evaluate_work_cb);
-
-static void evaluate_work_cb(struct k_work *work) {
+/* 1 段ずつ進める: 押しているキーがあれば離す。なければ、前に見たときと変わった件を表の上から探して、キーを押す。
+ * 変わった件がなければ、次の出来事まで何もしない */
+static void run_work_cb(struct k_work *work) {
     ARG_UNUSED(work);
     booted = true;
-    bool retry = false;
+    const int64_t now_ms = k_uptime_get();
+    if (now_ms < next_ms) {
+        // 待っている途中に、出来事で呼ばれた: 残りを待つ
+        k_work_reschedule(&run_work, K_MSEC(next_ms - now_ms));
+        return;
+    }
+    if (pressed != NULL) {
+        invoke(false);
+        pressed = NULL;
+        step_after(WAIT_MS);
+        return;
+    }
     for (size_t i = 0; i < TRIGGER_COUNT; i++) {
         const struct trigger *t = &triggers[i];
-        // 前のキーの「離す」が残っている件は、それを預けるまで次のキーを出さない（押す・離すの順番を守る）
-        if (!settle_release(i)) {
-            retry = true;
-            continue;
-        }
         const bool now = trigger_holds(t);
         if (now == active[i]) {
             continue;
         }
-        if (now || t->has_off) {
-            if (!tap(i, now ? &t->on : &t->off)) {
-                retry = true;
-                continue;
-            }
-            retry |= release_owed[i] != NULL;
-        }
         active[i] = now;
-    }
-    if (retry) {
-        k_work_schedule(&evaluate_work, K_MSEC(RETRY_MS));
+        if (!now && !t->has_off) {
+            continue;
+        }
+        pressed = now ? &t->on : &t->off;
+        pressed_event = (struct zmk_behavior_binding_event){
+            .layer = zmk_keymap_layer_default(),
+            .position = TRIGGER_POSITION(i),
+            .timestamp = now_ms,
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+            .source = ZMK_POSITION_STATE_CHANGE_SOURCE_LOCAL,
+#endif
+        };
+        invoke(true);
+        // 離した後に、続きの件を見直す
+        step_after(TAP_MS);
+        return;
     }
 }
 
 static int triggers_listener(const zmk_event_t *eh) {
     ARG_UNUSED(eh);
     // 起動の 1 回目の見直しより前は、何もしない（1 回目で、その時点の状態を見る）
+    // 進めている途中（予約があるとき）は、予約をそのままにする（k_work_schedule は、予約があれば何もしない。
+    // 続きの見直しで、この出来事で変わった件も見る）
     if (booted && TRIGGER_COUNT > 0) {
-        k_work_schedule(&evaluate_work, K_NO_WAIT);
+        k_work_schedule(&run_work, K_NO_WAIT);
     }
     return ZMK_EV_EVENT_BUBBLE;
 }
@@ -268,7 +264,7 @@ ZMK_SUBSCRIPTION(triggers, zmk_battery_state_changed);
 
 static int triggers_init(void) {
     if (TRIGGER_COUNT > 0) {
-        k_work_schedule(&evaluate_work, K_MSEC(BOOT_DELAY_MS));
+        k_work_schedule(&run_work, K_MSEC(BOOT_DELAY_MS));
     }
     return 0;
 }
