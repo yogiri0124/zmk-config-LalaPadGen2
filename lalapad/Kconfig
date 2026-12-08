@@ -13,9 +13,9 @@ config ZMK_CURSOR_SLOW
     depends on LALAPAD_CENTRAL && ((DT_HAS_ZMK_BEHAVIOR_CURSOR_SLOW_ENABLED || DT_HAS_ZMK_INPUT_PROCESSOR_CURSOR_SLOW_ENABLED) && ZMK_POINTING)
 
 config ZMK_BEHAVIOR_LATCH
-    bool "Latch behavior (zmk,behavior-latch, zmk,behavior-latch-param)"
+    bool "Latch behavior (zmk,behavior-latch, zmk,latch-targets)"
     default y
-    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_LATCH_ENABLED || DT_HAS_ZMK_BEHAVIOR_LATCH_PARAM_ENABLED)
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_LATCH_ENABLED && DT_HAS_ZMK_LATCH_TARGETS_ENABLED)
 
 config ZMK_BEHAVIOR_LATCH_MAX_ACTIVE
     int "Maximum number of keys latched at the same time"

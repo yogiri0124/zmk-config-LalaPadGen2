@@ -241,7 +241,7 @@ Racket 配列は、親指に文字（R）を置く配列です。
 | · | 中クリック | 右クリック | 左クリック | 左クリック固定 | | 右 Ctrl | 右 Shift | リンクをシークレットで開く | 一筆書き | ダイヤル |
 | Ctrl+Z | Ctrl+X | Ctrl+C | Ctrl+V | · | | · | · | 右 Alt | · | · |
 
-- 「左クリック固定」は、左クリックを押したままにします（ドラッグ用）。もう一度押すか、左クリックでやめます。
+- 「左クリック固定」（`&lock LT_MKP LCLK`）は、左クリックを押したままにします（ドラッグ用）。もう一度押すか、左クリックでやめます。
 - 34 は、押している間だけスクロールを縦か横のどちらかにそろえます。35 は、押すたびにカーソル低速のオン・オフを切り替えます。
 - 9（レイヤー固定。`lyr_lock`）は、押すたびにマウスレイヤーを固定する／固定をやめるを切り替えます。固定している間は、手を離しても、空欄のキー（36〜38 など）を押してもマウスレイヤーが切れません（空欄のキーは Default のキーとして入力されます）。もう一度 9 を押すと固定をやめ、ふだんどおり手を離してから 350ms で切れます。
   固定している間は、マウスレイヤーで割り当てのあるキーはマウスレイヤーのキーとして働きます（33・38 で数字・記号レイヤーにしても、マウスレイヤーのほうが上なので、割り当てのある位置はマウスレイヤーのキーが出ます）。
@@ -522,27 +522,14 @@ layer_id_7: KANA_LAYER {
 
 | 頭 | 名前 | 働き |
 | --- | --- | --- |
-| `clk_` | `clk_lock_l` `clk_lock_m` `clk_lock_r` | 左・中・右クリックを固定する（押すたびに固定する／やめる。同じボタンのクリックでもやめる。[キーの固定](#キーの固定)。接続先を切り替えたときは、切り替え前の PC でボタンが押されたままに見えることがあるが、その PC に戻ってクリックすれば直る） |
-| | `clk_on_l` `clk_on_m` `clk_on_r` | クリックを固定するだけ（固定していれば何もしない） |
-| | `clk_off_l` `clk_off_m` `clk_off_r` | クリックの固定をやめるだけ（次のキーまでの待ちもやめる） |
-| | `clk_once_l` `clk_once_m` `clk_once_r` | クリックを次のキーまで押したままにする（待っている間にもう一度押すと固定、固定しているときに押すとやめる） |
 | `cur_` | `cur_slow_hold` | 押している間だけ、カーソルを 1/3 の速さにする |
-| | `cur_slow_toggle` `cur_slow_on` `cur_slow_off` `cur_slow_once` | カーソル低速をオンのままにする（押すたびに切り替え／オンにするだけ／オフにするだけ／次のキー・クリックを離すまで。`cur_slow_hold` の固定。[キーの固定](#キーの固定)） |
-| `mod_` | `mod_lock_alt` `mod_lock_ctrl` `mod_lock_shift` `mod_lock_win` | 修飾キーを固定する（押すたびに固定する／やめる。[キーの固定](#キーの固定)） |
-| | `mod_on_alt` `mod_on_ctrl` `mod_on_shift` `mod_on_win` | 修飾キーを固定するだけ（固定していれば何もしない） |
-| | `mod_off_alt` `mod_off_ctrl` `mod_off_shift` `mod_off_win` | 修飾キーの固定をやめるだけ（次のキーまでの待ちもやめる） |
-| | `mod_once_alt` `mod_once_ctrl` `mod_once_shift` `mod_once_win` | 修飾キーを次のキーまで押したままにする（待っている間にもう一度押すと固定、固定しているときに押すとやめる） |
-| `kp_` `mkp_` `mo_` `mmv_` `msc_` `num_hold_` | `kp_lock` `kp_on` `kp_off` `kp_once`（`mkp_`・`mo_`・`mmv_`・`msc_`・`num_hold_` も同じ 4 つ） | 引数で選んだキーを固定する（`&kp_lock LSHFT`、`&mkp_once MB4`、`&mo_lock 2` のように、もとのキーと同じ引数を付ける。[キーの固定](#キーの固定)） |
-| `lock_` | `lock_clear` | 固定をすべてやめる（`clk_`・`cur_slow_`・`mod_`・`scr_snap_`・`tp_` と引数つきの固定、次のキーまでの待ち、`lyr_lock` のレイヤーの固定） |
+| 固定 | `hold` `lock` `on` `off` `once` | 好きな対象を、押している間だけ／押すたびに切り替え／オンだけ／オフだけ／次のキーまで、オンにする（`&lock LT_KP LSHFT` のように、対象と引数を付ける。[キーの固定](#キーの固定)） |
+| `lock_` | `lock_clear` | 固定をすべてやめる（固定のキーでオンにしたもの全部と次のキーまでの待ち、`lyr_lock` のレイヤーの固定） |
 | `swap_` | `swap_next` `swap_prev` | ウィンドウの切り替え（Alt+Tab ／ Alt+Shift+Tab）。最初に押したときから Alt を押したままにし、押し始めたレイヤーを離すか、ほかのキー（文字・記号・修飾キーなど。クリックやレイヤーのキーでは離さない）を押すと Alt を離す（2 つで Alt を共有するので、途中で入れ替えてもよい。接続先の切り替えでも離す） |
 | `scr_` | `scr_snap_hold` | 押している間だけ、スクロールを縦か横にそろえる |
-| | `scr_snap_lock` `scr_snap_on` `scr_snap_off` `scr_snap_once` | スクロールをそろえたままにする（押すたびに切り替え／そろえるだけ／やめるだけ／次のキーまで。`scr_snap_hold` の固定。[キーの固定](#キーの固定)） |
 | `lyr_` | `lyr_lock` | 置いたレイヤーを固定する／固定をやめる（Layer Lock。固定している間は、&mo のキーを離しても、オートマウスレイヤーの時間切れでも切れない。Default とシステムレイヤー以外のどのレイヤーにも置ける。かなのレイヤーの固定は、かなモードを抜けるとやめる。同時押し・マクロ・長押しのキーの中に置くと何もしない） |
 | `num_` | `num_word` `num_hold` `num_mo` | Num Word（数字を打っている間だけ数字レイヤーを続ける）／押している間だけ数字レイヤー（Num Word の間に押すと引き継ぐ）／タップで Num Word、押している間は数字レイヤー（`&num_mo 数字レイヤー 数字レイヤー`） |
 | `tp_` | `tp_arrow` `tp_dial` `tp_draw` | 押している間だけ、トラックパッドを矢印キー／ダイヤル／一筆書きに変える（[トラックパッドでキー操作](#トラックパッドでキー操作)） |
-| | `tp_lock_arrow` `tp_on_arrow` `tp_off_arrow` `tp_once_arrow` | トラックパッドを矢印キーに変えたままにする（押すたびに切り替え／固定するだけ／やめるだけ／次のキーまで。`tp_arrow` の固定。[キーの固定](#キーの固定)） |
-| | `tp_lock_dial` `tp_on_dial` `tp_off_dial` `tp_once_dial` | 同じく、ダイヤル（`tp_dial`）の固定 |
-| | `tp_lock_draw` `tp_on_draw` `tp_off_draw` `tp_once_draw` | 同じく、一筆書き（`tp_draw`）の固定 |
 | `link_` | `link_incognito` | カーソルを合わせたリンクを、Chrome のシークレットウィンドウで開く（右クリックしてメニューのアクセスキー G を押す） |
 | `ks_` | `ks_touten` `ks_kuten` `ks_chouon` `ks_excl` `ks_ques` | 、 。 ー ！ ？ を入力する |
 | `pair_` | `pair_kagi` `pair_nijukagi` `pair_paren` `pair_cquote_ime` | 「」 『』 () “” を入力して、カーソルを中に入れる |
@@ -554,68 +541,57 @@ layer_id_7: KANA_LAYER {
 | | `mt2` | 押すとキー、長押し（350ms）で別のキー。`&mt2 長押しのキー 押したときのキー` |
 
 - `ks_`・`pair_`・`sym_` のキーは、かなのレイヤーにも、ほかのレイヤーにも置けます。Alt コード版（`sym_hbar` `sym_tilde` `pair_cquote`）と `kj_` は、上の表の行のとおりに動きます。それ以外は、打つ前に IME をオンにします（かなモードでないときは `pair_paren` を除いて毎回。かなモード中は、しばらく打っていなかったときと、接続先の切り替えやトラックパッドのクリック・ジェスチャーの後だけ）。押している Shift・Ctrl は、これらのキーとかなには、かかりません（Alt・Win はそのままかかります。送っている短い間に、ほかのキーを Shift・Ctrl といっしょに押すと、そのキーにも Shift・Ctrl がかからないことがあります。Alt コード版を送っている間に打ったかなは、送り終えてから入力されるので、Shift・Ctrl がかかることがあります）。
-- まだどのレイヤーにも置いていないキーもあります（`clk_lock_m`・`clk_lock_r`、`clk_on_`・`clk_off_`・`clk_once_` の 9 個、引数つきの固定の 24 個、`cur_slow_hold`・`cur_slow_toggle`・`cur_slow_once`、`mod_lock_alt`・`mod_lock_ctrl`・`mod_lock_win`、`mod_on_`・`mod_off_`・`mod_once_` の 12 個、`lock_clear`、`cur_slow_on`・`cur_slow_off`、`scr_snap_` の固定の 4 個、`tp_` の固定の 12 個、Alt コード版の 3 つ、漢字 1 文字の `kj_` の残り 143 個）。エディタで好きな位置に置けます。
+- まだどのレイヤーにも置いていないキーもあります（`cur_slow_hold`、固定の `hold`・`on`・`off`・`once`、`lock_clear`、Alt コード版の 3 つ、漢字 1 文字の `kj_` の残り 143 個）。エディタで好きな位置に置けます。
 
 ### キーの固定
 
-クリック（`clk_`）、修飾キー（`mod_`）、カーソル低速（`cur_slow_`）、スクロールをそろえる（`scr_snap_`）、トラックパッドでキー操作（`tp_`）の固定のキーは、どれも同じ仕組み（`zmk,behavior-latch`）で作ってあります。
-中に入れたキーを「指で押し続けているのと同じ」状態にするだけなので、押している間だけ効くキーなら、何でも同じ形で作れます。
+固定のキーは、形ごとに 1 つずつ、全部で 5 つです。何に効かせるかは引数で選びます（`&形 対象 引数`）。対象ごとにキーを作る必要はありません。
 
-| `mode` | 押したときの動き |
+| キー | 押したときの動き |
 | --- | --- |
-| `LATCH_TOGGLE` | 押すたびに固定する／やめる |
-| `LATCH_ON` | 固定するだけ（固定していれば何もしない） |
-| `LATCH_OFF` | やめるだけ（固定も、次のキーまでの待ちもやめる） |
-| `LATCH_ONESHOT` | 次のキーまで。`lock-on-repeat` を付けると、待っている間にもう一度押したときに固定になる。固定しているときに押すとやめる |
+| `&hold` | 押している間だけオンにする |
+| `&lock` | 押すたびに固定する／やめる |
+| `&on` | 固定するだけ（固定していれば何もしない） |
+| `&off` | やめるだけ（固定も、次のキーまでの待ちもやめる） |
+| `&once` | 次のキーまで。待っている間にもう一度押すと固定になる。固定しているときに押すとやめる |
 
-- 状態（オフ・次のキーまで・固定）は、中のキーごとに 1 つです。中のキーが同じなら、どのキーで固定しても、どのキーでもやめられます（`mod_on_shift` で固定して `mod_off_shift`・`mod_lock_shift` でやめる、など）。
-- 「次のキーまで」は、次のキーを離したときにやめます。離す前に別のキーを押したら、そのキーにはかかりません。ほかの修飾キーとレイヤーのキーは、次のキーに数えません。クリックは、ボタンを離したときにやめます（`mod_once_ctrl` の後にクリックすると Ctrl+クリック）。時間では切れません。
+| 対象 | 中身 | 引数 | 例 |
+| --- | --- | --- | --- |
+| `LT_KP` | キー（`&kp`） | キーコード | `&lock LT_KP LSHFT`、`&once LT_KP RALT` |
+| `LT_MKP` | クリック（`&mkp`） | ボタン | `&lock LT_MKP LCLK` |
+| `LT_MO` | レイヤー（`&mo`） | レイヤー | `&once LT_MO 2` |
+| `LT_MMV` | カーソルの移動（`&mmv`） | `MOVE_UP` など | `&lock LT_MMV MOVE_UP` |
+| `LT_MSC` | スクロール（`&msc`） | `SCRL_DOWN` など | `&lock LT_MSC SCRL_DOWN` |
+| `LT_NUM` | 数字レイヤー（`&num_hold`） | レイヤー | `&lock LT_NUM 1` |
+| `LT_KANA_KEY` | かな・編集用のキー（`&kana_key`） | `KE_BSPC` など | `&lock LT_KANA_KEY KE_BSPC` |
+| `LT_CUR_SLOW` | カーソル低速 | 使わない（0） | `&lock LT_CUR_SLOW 0` |
+| `LT_SCR_SNAP` | スクロールスナップ | 使わない（0） | `&once LT_SCR_SNAP 0` |
+| `LT_TP_ARROW` `LT_TP_DIAL` `LT_TP_DRAW` | トラックパッドでキー操作 | 使わない（0） | `&on LT_TP_DIAL 0` |
+| `LT_KANA` | かなモード | 使わない（0） | `&lock LT_KANA 0` |
+
+- 左右があるもの（Shift・Ctrl・Alt・Win、クリックのボタン）は、引数で選ぶだけでどちらも使えます（`LSHFT`／`RSHFT` など）。
+- 状態（オフ・次のキーまで・固定）は、対象と引数の組ごとに 1 つです。どの形のキーからも同じ状態を見ます（`&on` で固定して `&off`・`&lock` でやめる、など）。
+- 押している間だけ効くキーは、「指で押し続けているのと同じ」状態にします。文字や矢印のキーを固定すると、PC 側のキーリピートで連打になります。
+- 「次のキーまで」は、次のキーを離したときにやめます。離す前に別のキーを押したら、そのキーにはかかりません。ほかの修飾キーとレイヤーのキーは、次のキーに数えません。クリックは、ボタンを離したときにやめます（`&once LT_KP LCTRL` の後にクリックすると Ctrl+クリック）。時間では切れません。
 - 接続先（USB・Bluetooth）を切り替えたときと、`lock_clear` を押したときは、すべてやめます。
-- 固定は、レイヤーのキーを離しても続きます。`release-with-layer` を付けた定義は、押したレイヤーが解除されたときにやめます。
-- クリックの固定（`clk_`、`mkp_`）は、同じボタンのクリックを押したときにもやめます（`release-on-click`。中のキーが `&mkp` のときだけ付けられます）。
-- 同時に固定しておけるのは 16 個までです（`CONFIG_ZMK_BEHAVIOR_LATCH_MAX_ACTIVE`）。
+- 固定は、レイヤーのキーを離しても続きます。
+- クリックの固定は、同じボタンのクリックを押したときにもやめます。
+- かなモードは、ほかのキー（`&kana_sw`）で入れ切りしても状態が合います。かなモードの「次のキーまで」は、次に押したキーを離したときにやめます（離す前に押した別のキーにもかかります）。
+- `&lock LT_MO 2` は `&mo 2` を押し続けているのと同じなので、同じレイヤーの `&mo` を押して離すと、固定していてもレイヤーは解除されます。レイヤーを確実に固定したいときは `lyr_lock` を使います。
 - 実物のキーで同じ修飾キーを押していても、固定はそれとは別に切り替わります。
-- 中に入れるのは、押している間だけ効くキーです（`&kp`、`&mkp`、`&mo`、`&tp_arrow`・`&tp_dial`、`&cur_slow_hold`、`&scr_snap_hold` など）。文字や矢印のキーを入れると、PC 側のキーリピートで連打になります。押した瞬間に 1 回動くだけのキー（マクロ、`ks_`・`pair_`・`sym_` など）は、入れても 1 回動くだけです。
+- 同時にオンにしておけるのは 16 個までです（`CONFIG_ZMK_BEHAVIOR_LATCH_MAX_ACTIVE`）。
 
-足すときは、キーマップの `behaviors` の中に書きます（プログラムの変更は要りません）。
-
-```dts
-// ダイヤルを固定（押すたびに tp_dial を押し続けているのと同じ状態にする／やめる）
-tp_lock_dial: tp_lock_dial {
-    compatible = "zmk,behavior-latch";
-    display-name = "Dial Lock";
-    #binding-cells = <0>;
-    mode = <LATCH_TOGGLE>;
-    bindings = <&tp_dial>;
-};
-```
-
-引数で中のキーを選ぶ形（`zmk,behavior-latch-param`）もあります。`bindings` に引数 1 つのキーの名前だけを書き、割り当てるときの引数が、中のキーの引数になります。
-ZMK 標準のキーのうち、押している間だけ効くもの（`&kp`・`&mkp`・`&mo`・`&mmv`・`&msc`）と `&num_hold` には、この形の固定を用意してあります。
-
-| もとのキー | 固定 | 例 |
-| --- | --- | --- |
-| `&kp`（キー） | `&kp_lock` `&kp_on` `&kp_off` `&kp_once` | `&kp_lock LSHFT`、`&kp_once RALT` |
-| `&mkp`（クリック） | `&mkp_lock` `&mkp_on` `&mkp_off` `&mkp_once` | `&mkp_lock MB4` |
-| `&mo`（レイヤー） | `&mo_lock` `&mo_on` `&mo_off` `&mo_once` | `&mo_once 2` |
-| `&mmv`（カーソルの移動） | `&mmv_lock` `&mmv_on` `&mmv_off` `&mmv_once` | `&mmv_lock MOVE_UP` |
-| `&msc`（スクロール） | `&msc_lock` `&msc_on` `&msc_off` `&msc_once` | `&msc_lock SCRL_DOWN` |
-| `&num_hold`（数字レイヤー） | `&num_hold_lock` `&num_hold_on` `&num_hold_off` `&num_hold_once` | `&num_hold_lock 1` |
-
-- 状態は、名前つきの固定と共有します（`&kp_off LSHFT` は `mod_lock_shift` の固定もやめます。`&mkp_off LCLK` は `clk_lock_l` の固定もやめます）。
-- `_once` は、待っている間にもう一度押すと固定になります。
-- `&mmv`・`&msc` の固定は、ZMK Studio からは割り当てられません（ZMK v0.3.0 の `&mmv`・`&msc` に引数の説明がないため。キーマップに書けば使えます）。
-- `&mo` の固定は `&mo` を押し続けているのと同じなので、同じレイヤーの `&mo` を押して離すと、固定していてもレイヤーは解除されます。レイヤーを確実に固定したいときは `lyr_lock` を使います。
-- ZMK 標準のキーのうち、押すたびに切り替えるもの・1 回だけのものは、標準のキーがあります（`&kt`、`&sk`、`&tog`、`&sl`、`&caps_word`）。
+対象を足すときは、キーマップの `latch_targets` の最後に 1 つ足し、上の `#define LT_…` に次の番号を足します。足した対象は 5 つの形すべてで使えます（プログラムの変更も、キーの定義の追加も要りません）。
 
 ```dts
-// 引数つきの固定を足す（&tp_arrow のような引数なしのキーは、上の形で作る）
-kp_lock: kp_lock {
-    compatible = "zmk,behavior-latch-param";
-    display-name = "Key Lock";
-    #binding-cells = <1>;
-    mode = <LATCH_TOGGLE>;
-    bindings = <&kp>;
+latch_targets {
+    compatible = "zmk,latch-targets";
+    lt_kp { param-bindings = <&kp>; };            // 押している間だけ効く、引数 1 つのキー（引数は割り当てのときに選ぶ）
+    lt_tp_dial { bindings = <&tp_dial>; };        // 押している間だけ効くキー（引数は使わない）
+    lt_kana {                                     // オンにするキーとオフにするキーの組
+        bindings = <&kana_sw KANA_SW_ON>, <&kana_sw KANA_SW_OFF>;
+        state-layer = <KANA_LAYER>;               // このレイヤーが有効かどうかを、オンの印に使う
+    };
 };
 ```
 
