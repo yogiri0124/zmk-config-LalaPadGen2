@@ -1,0 +1,9 @@
+# トラックパッドの基準の角度の入力処理。トラックパッドの動き（カーソル・スクロール）を、keymap の表（zmk,tp-angles）で
+# 決めた角度だけ回してから、後ろの入力処理へ渡す。リスナーの入力処理の並びの先頭（zmk,input-processor-tp-keys より前）に
+# 入れる（動きをキーに変えるモード・一筆書きの向きにも、同じ角度が効くように）。表がなければ、何もせずに通す。
+
+description: Input processor that rotates trackpad movement by the angle chosen from the zmk,tp-angles table
+
+compatible: "zmk,input-processor-tp-angle"
+
+include: ip_zero_param.yaml

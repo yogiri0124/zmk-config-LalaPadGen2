@@ -3,7 +3,7 @@
  *
  * トラックパッドのモードのキー（zmk,behavior-tp。&tp TP_ARROW など）で、動きをキーに変えるモードを押している間だけ、トラックパッドの動きを
  * カーソル・スクロールの代わりに、決めておいたキー（behavior）の入力に変える。押していない間は何もせず通す。
- * トラックパッドのリスナーの入力処理の並びの先頭に入れる。
+ * トラックパッドのリスナーの入力処理の並びの、基準の角度（zmk,input-processor-tp-angle）のすぐ後に入れる。
  * - タップ・ジェスチャー（BTN_0〜7。trackpad_key_behaviors がキー位置 52〜67 に変える）より前で、押している間の
  *   タップ・ジェスチャーを捨てる（矢印を出そうと軽く触れただけで、クリックにならないように）。捨てたボタンは
  *   「離した」も捨てる。押す前から押されていたボタンの「離した」は通す。
@@ -12,12 +12,14 @@
  *
  * - 送るものは、モードの定義の表（子ノード）から、モードのキーを押したときに有効だったレイヤーと、動かした
  *   トラックパッドの左右で決める（resolve。表の書き方は tp_keys.h）。右は zmk,input-split で届くトラックパッド。
- * - 動かした量で送るモード（bindings が 8 つ）: 指を動かした量 step ごとに、その向きの binding を 1 回送る（矢印キー、ダイヤルなど）。
+ * - 動かした量で送るモード（bindings が 8 つか 16）: 指を動かした量 step ごとに、その向きの binding を 1 回送る（矢印キー、ダイヤルなど）。
  *   向きは指を動かした向き（2 本指も、スクロールの向きではなく指の向き）。動き始めの向きで縦か横かを決め、
  *   指が触れ直す・離れるか、モードのキーを押す・離すまで変えない（斜めに動いても混ざらない）。
+ *   16（8 方向）のときは、キーのある斜めの向き（&trans でない向き）へ動き始めたら、その斜めの線に決める（斜めの 1 回分は、
+ *   線に沿った長さが step。逆向きにキーがなければ、そちらへ動かした分は捨てる）。キーのない斜めは、近いほうの縦・横になる。
  *   送るのが追いつかないとき、待っている分は MAX_PENDING_STEPS までにする（指を止めた後に長く出続けないように）。
  *   逆向きに動かしたら、まだ送っていない分は捨てる。
- * - 一筆書きのモード（strokes）: 1 本指で描いた向きの並び（最大 4 つ）を覚え、指を離したとき（または先にキーを
+ * - 一筆書きのモード（strokes）: 1 本指で描いた向きの並び（最大 4 つ。斜めは、そのモードの strokes に書いた向きだけ見分ける）を覚え、指を離したとき（または先にキーを
  *   離したとき）に、並びが一致する binding を 1 回送る。どれにも一致しなければ何もしない。
  * - 指を離した後の慣性による動き（触れているかはドライバの INPUT_BTN_TOUCH で知る）は、キーにしない。
  *   変えた触れ方の後の慣性は、モードのキーを先に離していても捨てる（カーソルやスクロールが残って動かないように）。
@@ -100,6 +102,7 @@
 #include "split_link.h"
 #include "tp_keys.h"
 #include "tp_positions.h"
+#include "tp_side.h"
 #include "typing_activity.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -116,6 +119,12 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define MAX_SLOTS 4
 /* 一筆書きで覚える向きの数（dt-bindings/lalapad/tp_keys.h の TP_STROKE4 まで） */
 #define MAX_STROKE_LEN 4
+/* strokes の向きの値（TP_UP など）は、向きの番号（TP_KEYS_UP など）に 1 を足したもの（track_stroke） */
+BUILD_ASSERT(TP_UP == TP_KEYS_UP + 1 && TP_DOWN == TP_KEYS_DOWN + 1 && TP_LEFT == TP_KEYS_LEFT + 1 &&
+                 TP_RIGHT == TP_KEYS_RIGHT + 1 && TP_UP_RIGHT == TP_KEYS_UP_RIGHT + 1 &&
+                 TP_DOWN_RIGHT == TP_KEYS_DOWN_RIGHT + 1 && TP_UP_LEFT == TP_KEYS_UP_LEFT + 1 &&
+                 TP_DOWN_LEFT == TP_KEYS_DOWN_LEFT + 1,
+             "stroke directions must be the direction indexes plus one");
 /* 送るのを待っておける数 */
 #define QUEUE_LEN 16
 /* 動かした量で送る分のうち、待っておける数 */
@@ -142,16 +151,21 @@ struct held_mode {
     uint32_t seq;
     /* 押したときに有効だったレイヤー（zmk_keymap_layer_state。どの表を使うかを決める。resolve） */
     zmk_keymap_layers_state_t layer_state;
-    /* MOTION: 左右それぞれ、1 本指・2 本指を変えるか（その 4 つがすべて &trans なら変えずに通す） */
-    bool convert_cursor[TP_KEYS_SIDES];
-    bool convert_scroll[TP_KEYS_SIDES];
+    /* MOTION: 左右それぞれ、1 本指・2 本指の、送るものがある向き（BIT(TP_KEYS_UP) など。0 なら、そちらは変えずに
+     * 通す。斜めは、ここにビットのある向きだけ見分ける） */
+    uint8_t cursor_dirs[TP_KEYS_SIDES];
+    uint8_t scroll_dirs[TP_KEYS_SIDES];
 };
 
-enum axis_lock { AXIS_NONE, AXIS_X, AXIS_Y };
+/* 動かした量で送るモードで、決めた線（横・縦・右上がり・右下がり）。指が触れ直す・離れるか、モードが変わるまで変えない */
+enum line_lock { LINE_NONE, LINE_X, LINE_Y, LINE_RISE, LINE_FALL };
 
 struct axis_acc {
+    /* 線を決める前: 動かした量 */
     int32_t x, y;
-    enum axis_lock axis;
+    enum line_lock line;
+    /* 線を決めた後: その線に沿って動かした量（斜めの線は、x と y の和・差。1.414 倍の目盛り） */
+    int32_t along;
 };
 
 struct slot {
@@ -295,15 +309,53 @@ static const struct zmk_behavior_binding *resolve(const struct held_mode *hm, ui
     return NULL;
 }
 
-/* 上・下・左・右の 4 つ（first から）のどれかに送るものがあるか */
-static bool any_converted(const struct held_mode *hm, uint8_t side, size_t first) {
-    for (int i = 0; i < TP_KEYS_DIRS; i++) {
+/* 表の first からの向き（モードの向きの数だけ）のうち、送るものがある向き（BIT(TP_KEYS_UP) など） */
+static uint8_t dirs_with_keys(const struct held_mode *hm, uint8_t side, size_t first) {
+    uint8_t dirs = 0;
+    for (uint8_t i = 0; i < hm->mode->dirs; i++) {
         int layer;
         if (resolve(hm, side, first + i, &layer) != NULL) {
-            return true;
+            dirs |= BIT(i);
         }
     }
-    return false;
+    return dirs;
+}
+
+/* 押したモード（mode・layer・layer_state を入れた後）の、動きの変え方を決めておく（表は、押したときのレイヤーで
+ * 決まるので、押している間は変わらない） */
+static void prepare_held(struct held_mode *hm) {
+    if (hm->mode->kind != TP_KEYS_KIND_MOTION) {
+        return;
+    }
+    for (uint8_t side = 0; side < TP_KEYS_SIDES; side++) {
+        // 表の並び: 1 本指の分、続けて 2 本指の分
+        hm->cursor_dirs[side] = dirs_with_keys(hm, side, 0);
+        hm->scroll_dirs[side] = dirs_with_keys(hm, side, hm->mode->dirs);
+    }
+}
+
+/* (x, y)（右・下が正）だけ動かしたら、1 つの向きとして数えるか。斜めを見分けるときは、斜めに動かした量でも数える
+ * （縦・横だけで数えると、斜めは 1.4 倍動かさないと数えない） */
+static bool moved_enough(int32_t x, int32_t y, uint16_t step, uint8_t diagonals) {
+    const int32_t ax = abs(x), ay = abs(y);
+    return MAX(ax, ay) >= step || (diagonals != 0 && (ax + ay) * 181 / 256 >= step);
+}
+
+/* (x, y)（右・下が正）の向き（TP_KEYS_UP など）。斜めは、diagonals にビットのある向きだけ見分ける。それ以外の斜めは、
+ * 近いほうの縦・横にする（斜めとみなすのは、縦・横から 22.5 度より離れた向き。tan 22.5° ≒ 5/12） */
+static uint8_t direction_of(int32_t x, int32_t y, uint8_t diagonals) {
+    const int32_t ax = abs(x), ay = abs(y);
+    if (MIN(ax, ay) * 12 > MAX(ax, ay) * 5) {
+        const uint8_t dir = y < 0 ? (x > 0 ? TP_KEYS_UP_RIGHT : TP_KEYS_UP_LEFT)
+                                  : (x > 0 ? TP_KEYS_DOWN_RIGHT : TP_KEYS_DOWN_LEFT);
+        if ((diagonals & BIT(dir)) != 0) {
+            return dir;
+        }
+    }
+    if (ax >= ay) {
+        return x > 0 ? TP_KEYS_RIGHT : TP_KEYS_LEFT;
+    }
+    return y > 0 ? TP_KEYS_DOWN : TP_KEYS_UP;
 }
 
 /* dev のトラックパッドで働くモード（最後に押したもの。dev が NULL なら、どのトラックパッドでも働くものだけ） */
@@ -516,12 +568,7 @@ void tp_keys_mode_pressed(const struct tp_keys_mode *mode,
             .seq = ++press_seq,
             .layer_state = zmk_keymap_layer_state(),
         };
-        if (mode->kind == TP_KEYS_KIND_MOTION) {
-            for (uint8_t side = 0; side < TP_KEYS_SIDES; side++) {
-                hm->convert_cursor[side] = any_converted(hm, side, TP_KEYS_CURSOR_FIRST);
-                hm->convert_scroll[side] = any_converted(hm, side, TP_KEYS_SCROLL_FIRST);
-            }
-        }
+        prepare_held(hm);
         gen++;
         // 前のモードで動かした量で送るはずだった、まだ送っていない分は捨てる（後から押したモードが働いている間に、
         // 前のモードの矢印などが送られ続けないように）
@@ -607,20 +654,6 @@ static void reset_motion(struct slot *s) {
     s->scroll = (struct axis_acc){0};
 }
 
-#if IS_ENABLED(CONFIG_ZMK_INPUT_SPLIT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
-#define TP_KEYS_IS_SPLIT_DEV(node_id) || dev == DEVICE_DT_GET(node_id)
-
-/* 右のトラックパッド（zmk,input-split で中継される入力デバイス）か */
-static bool is_split_dev(const struct device *dev) {
-    return false DT_FOREACH_STATUS_OKAY(zmk_input_split, TP_KEYS_IS_SPLIT_DEV);
-}
-#else
-static bool is_split_dev(const struct device *dev) {
-    ARG_UNUSED(dev);
-    return false;
-}
-#endif
-
 static struct slot *find_slot(const struct device *dev) {
     for (size_t i = 0; i < MAX_SLOTS; i++) {
         if (slots[i].dev == dev) {
@@ -630,53 +663,87 @@ static struct slot *find_slot(const struct device *dev) {
     for (size_t i = 0; i < MAX_SLOTS; i++) {
         if (slots[i].dev == NULL) {
             slots[i].dev = dev;
-            slots[i].side = is_split_dev(dev) ? TP_KEYS_SIDE_RIGHT : TP_KEYS_SIDE_LEFT;
+            slots[i].side = tp_side_of(dev);
             return &slots[i];
         }
     }
     return NULL;
 }
 
-/* 縦か横を決めて、step ごとにその向きの binding を送る。dx・dy は指を動かした向き（右・下が正）。
- * s は動かしたトラックパッド、first は表の上・下・左・右の先頭。送るものを足したら true */
-static bool convert_motion(struct axis_acc *acc, int32_t dx, int32_t dy, uint16_t step,
-                           const struct held_mode *hm, const struct slot *s, size_t first) {
-    const uint8_t side = s->side;
-    acc->x += dx;
-    acc->y += dy;
+/* 線ごとの、正の向き・負の向き（TP_KEYS_UP など）と、(x, y) をその線に沿った量にしたもの */
+static const struct {
+    uint8_t pos, neg;
+} line_dirs[] = {
+    [LINE_X] = {TP_KEYS_RIGHT, TP_KEYS_LEFT},
+    [LINE_Y] = {TP_KEYS_DOWN, TP_KEYS_UP},
+    [LINE_RISE] = {TP_KEYS_UP_RIGHT, TP_KEYS_DOWN_LEFT},
+    [LINE_FALL] = {TP_KEYS_DOWN_RIGHT, TP_KEYS_UP_LEFT},
+};
 
-    if (acc->axis == AXIS_NONE) {
-        if (MAX(abs(acc->x), abs(acc->y)) < step) {
+static int32_t along_line(enum line_lock line, int32_t x, int32_t y) {
+    switch (line) {
+    case LINE_X:
+        return x;
+    case LINE_Y:
+        return y;
+    case LINE_RISE:
+        return x - y;
+    default:
+        return x + y;
+    }
+}
+
+static enum line_lock line_of(uint8_t dir) {
+    for (enum line_lock line = LINE_X; line <= LINE_FALL; line++) {
+        if (line_dirs[line].pos == dir || line_dirs[line].neg == dir) {
+            return line;
+        }
+    }
+    return LINE_NONE;
+}
+
+/* 線（横・縦・斜め）を決めて、step ごとにその向きの binding を送る。dx・dy は指を動かした向き（右・下が正）。
+ * s は動かしたトラックパッド、first は表の先頭（1 本指か 2 本指の分）、dirs は送るものがある向き。
+ * 線は、動き始めの向きで決める: 斜めの向きに送るものがあれば斜めの線、なければ近いほうの縦・横。
+ * 送るものを足したら true */
+static bool convert_motion(struct axis_acc *acc, int32_t dx, int32_t dy, uint16_t step,
+                           const struct held_mode *hm, const struct slot *s, size_t first,
+                           uint8_t dirs) {
+    if (acc->line == LINE_NONE) {
+        acc->x += dx;
+        acc->y += dy;
+        const uint8_t diagonals = dirs & TP_KEYS_DIAGONALS;
+        if (!moved_enough(acc->x, acc->y, step, diagonals)) {
             return false;
         }
-        acc->axis = abs(acc->x) >= abs(acc->y) ? AXIS_X : AXIS_Y;
-    }
-    // 決めた向きでないほうの動きは捨てる
-    if (acc->axis == AXIS_X) {
-        acc->y = 0;
+        acc->line = line_of(direction_of(acc->x, acc->y, diagonals));
+        acc->along = along_line(acc->line, acc->x, acc->y);
     } else {
-        acc->x = 0;
+        // 決めた線に沿わない動きは捨てる
+        acc->along += along_line(acc->line, dx, dy);
     }
 
-    int32_t *v = acc->axis == AXIS_X ? &acc->x : &acc->y;
+    // 斜めの線は、沿った量を 1.414 倍の目盛りで持っている（x と y の和・差）ので、1 回分も 1.414 倍にする
+    const int32_t unit =
+        acc->line == LINE_X || acc->line == LINE_Y ? step : MAX((int32_t)step * 181 / 128, 1);
     // &trans（NULL）の向きは、送らずにその分を捨てる（enqueue。ほかの向きの待っている分も捨てる）
     int neg_layer = hm->layer, pos_layer = hm->layer;
     const struct zmk_behavior_binding *neg =
-        resolve(hm, side, first + (acc->axis == AXIS_X ? TP_KEYS_LEFT : TP_KEYS_UP), &neg_layer);
+        resolve(hm, s->side, first + line_dirs[acc->line].neg, &neg_layer);
     const struct zmk_behavior_binding *pos =
-        resolve(hm, side, first + (acc->axis == AXIS_X ? TP_KEYS_RIGHT : TP_KEYS_DOWN), &pos_layer);
+        resolve(hm, s->side, first + line_dirs[acc->line].pos, &pos_layer);
     bool queued = false;
-    for (int i = 0; i < MAX_STEPS_PER_EVENT && *v >= step; i++) {
-        *v -= step;
+    for (int i = 0; i < MAX_STEPS_PER_EVENT && acc->along >= unit; i++) {
+        acc->along -= unit;
         queued |= enqueue(hm, pos, pos_layer, true, s->dev);
     }
-    for (int i = 0; i < MAX_STEPS_PER_EVENT && *v <= -(int32_t)step; i++) {
-        *v += step;
+    for (int i = 0; i < MAX_STEPS_PER_EVENT && acc->along <= -unit; i++) {
+        acc->along += unit;
         queued |= enqueue(hm, neg, neg_layer, true, s->dev);
     }
     // 上限で打ち切った残りは捨てる（後からまとめて出ないように）
-    if (abs(*v) >= step) {
-        *v = 0;
+    if (abs(acc->along) >= unit) {
+        acc->along = 0;
     }
     return queued;
 }
@@ -688,16 +755,13 @@ static void track_stroke(struct slot *s, const struct held_mode *hm, int32_t dx,
     }
     s->sx += dx;
     s->sy += dy;
-    const uint16_t step = hm->mode->stroke_step;
-    if (MAX(abs(s->sx), abs(s->sy)) < step) {
+    // 斜めは、このモードの strokes のどれかに出てくる向きだけ見分ける（ほかは、近いほうの縦・横）
+    const uint8_t diagonals = hm->mode->stroke_diagonals;
+    if (!moved_enough(s->sx, s->sy, hm->mode->stroke_step, diagonals)) {
         return;
     }
-    uint8_t dir;
-    if (abs(s->sx) >= abs(s->sy)) {
-        dir = s->sx > 0 ? TP_RIGHT : TP_LEFT;
-    } else {
-        dir = s->sy > 0 ? TP_DOWN : TP_UP;
-    }
+    // strokes の向きの値（TP_UP など）は、向きの番号（TP_KEYS_UP など）に 1 を足したもの
+    const uint8_t dir = direction_of(s->sx, s->sy, diagonals) + 1;
     s->sx = s->sy = 0;
     if (dir == s->last_dir) {
         return;
@@ -707,7 +771,7 @@ static void track_stroke(struct slot *s, const struct held_mode *hm, int32_t dx,
         s->overflow = true;
         return;
     }
-    s->code |= (uint16_t)dir << (3 * s->len);
+    s->code |= (uint16_t)dir << (4 * s->len);
     s->len++;
 }
 
@@ -775,12 +839,12 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
         return true;
     }
     if (hm != NULL && hm->mode->kind == TP_KEYS_KIND_MOTION &&
-        (is_cursor ? hm->convert_cursor[s->side] : hm->convert_scroll[s->side])) {
+        (is_cursor ? hm->cursor_dirs[s->side] : hm->scroll_dirs[s->side]) != 0) {
         if (!coasting) {
             *queued |= is_cursor ? convert_motion(&s->cursor, dx, dy, hm->mode->cursor_step, hm,
-                                                  s, TP_KEYS_CURSOR_FIRST)
+                                                  s, 0, hm->cursor_dirs[s->side])
                                  : convert_motion(&s->scroll, dx, dy, hm->mode->scroll_step, hm,
-                                                  s, TP_KEYS_SCROLL_FIRST);
+                                                  s, hm->mode->dirs, hm->scroll_dirs[s->side]);
             *converted = true;
         }
         return true;
@@ -798,7 +862,7 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
 /* 右との接続が切れている間の、右のトラックパッドの分か */
 static bool split_slot_lost(const struct slot *s) {
 #if WATCH_SPLIT_LINK
-    return split_link_input_lost() && is_split_dev(s->dev);
+    return split_link_input_lost() && s->side == TP_KEYS_SIDE_RIGHT;
 #else
     ARG_UNUSED(s);
     return false;
@@ -865,12 +929,7 @@ static void zone_begin(struct slot *s, uint16_t x, uint16_t y) {
         .seq = ++press_seq,
         .layer_state = zmk_keymap_layer_state(),
     };
-    if (mode->keys->kind == TP_KEYS_KIND_MOTION) {
-        for (uint8_t side = 0; side < TP_KEYS_SIDES; side++) {
-            hm->convert_cursor[side] = any_converted(hm, side, TP_KEYS_CURSOR_FIRST);
-            hm->convert_scroll[side] = any_converted(hm, side, TP_KEYS_SCROLL_FIRST);
-        }
-    }
+    prepare_held(hm);
     s->zone_seq = hm->seq;
     gen++;
     // このトラックパッドを前のモード（押したままのモードのキー）で動かした分で、まだ送っていないものは捨てる
@@ -1088,7 +1147,7 @@ static void tp_keys_split_disconnected(struct bt_conn *conn, uint8_t reason) {
     k_spinlock_key_t key = k_spin_lock(&lock);
     for (size_t i = 0; i < MAX_SLOTS; i++) {
         struct slot *s = &slots[i];
-        if (s->dev == NULL || !is_split_dev(s->dev)) {
+        if (s->dev == NULL || s->side != TP_KEYS_SIDE_RIGHT) {
             continue;
         }
         reset_stroke(s);

@@ -1,0 +1,8 @@
+/ {
+    // トラックパッドの基準の角度の入力処理。トラックパッドのリスナーの入力処理の並びの先頭（&zip_tp_keys より前）に
+    // <&zip_tp_angle> として入れる。角度は、keymap の表（zmk,tp-angles）に書く（表がなければ、何もせずに通す）
+    /omit-if-no-ref/ zip_tp_angle: zip_tp_angle {
+        compatible = "zmk,input-processor-tp-angle";
+        #input-processor-cells = <0>;
+    };
+};
