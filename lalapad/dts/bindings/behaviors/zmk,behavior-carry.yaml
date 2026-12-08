@@ -12,3 +12,11 @@ description: Keep a modifier held while tapping a key repeatedly (Alt+Tab, Ctrl+
 compatible: "zmk,behavior-carry"
 
 include: two_param.yaml
+
+properties:
+  timeout-ms:
+    type: int
+    default: 0
+    description: >
+      送るキーを離してから、この時間 &carry のキーを押さなければ、修飾キーを離す（0 = 時間では離さない。
+      送るキーを押している間は数えない）

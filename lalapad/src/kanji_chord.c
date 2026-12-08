@@ -9,7 +9,7 @@
  * （親指シフトを押しながら押せば、シフト面のかな）。
  *
  * 見分け方（同時に押したか、続けて打ったか）:
- * - 「押した瞬間」の差で決める（押していた長さでは決めない）。最初のキーを押してから chord-ms（kanji_key の設定。
+ * - 「押した瞬間」の差で決める（押していた長さでは決めない）。最初のキーを押してから chord-ms（keymap の kana_output のノードの設定。
  *   既定 40 ms）のうちに、表の組み合わせになるように残りのキーを押せば同時押し。時刻はキーを押したときの時刻
  *   （ZMK の combos などで遅れて届いても、押したときの時刻で比べる）。
  * - 組み合わせがそろい、それより多いキーの組み合わせ（3 キー）が表になければ、すぐ漢字を送る（待たない）。
@@ -66,6 +66,9 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 #if DT_HAS_COMPAT_STATUS_OKAY(zmk_behavior_kanji) && KJ_CHORD_COUNT > 0
 
+/* 同時押しとみなす時間 (ms)。0 なら同時押しを使わない（keymap の kana_output のノードの chord-ms） */
+static uint32_t kanji_chord_ms(void) { return KANA_OUTPUT_PROP(chord_ms); }
+
 /* 同時押しにできるキーの数の上限（docs/tools/gen_kanji.py の CHORD_MAX_KEYS と合わせる） */
 #define CHORD_MAX_KEYS 3
 /* chord-ms がたった後、まだ届いていない組み合わせのかなのキーを待つ時間の上限（ZMK の combos の timeout-ms の
@@ -87,7 +90,6 @@ struct held_kana {
     struct zmk_behavior_binding_event event;
     uint8_t kana;
     kanji_chord_send_kana_t send;
-    const void *ctx;
 };
 
 static struct held_kana held[CHORD_MAX_KEYS];
@@ -180,7 +182,7 @@ static void decide(void) {
         return;
     }
     for (size_t i = 0; i < len; i++) {
-        keys[i].send(&keys[i].event, keys[i].kana, keys[i].ctx);
+        keys[i].send(&keys[i].event, keys[i].kana);
     }
 }
 
@@ -231,13 +233,13 @@ static void late_release_handler(struct k_work *work) {
 }
 
 static void hold(const struct zmk_behavior_binding_event *event, uint8_t kana,
-                 kanji_chord_send_kana_t send, const void *ctx) {
-    held[held_len] = (struct held_kana){.event = *event, .kana = kana, .send = send, .ctx = ctx};
+                 kanji_chord_send_kana_t send) {
+    held[held_len] = (struct held_kana){.event = *event, .kana = kana, .send = send};
     held_len++;
 }
 
 bool kanji_chord_kana_pressed(const struct zmk_behavior_binding_event *event, uint32_t kana,
-                              kanji_chord_send_kana_t send, const void *ctx) {
+                              kanji_chord_send_kana_t send) {
     if (event->position < ZMK_KEYMAP_LEN) {
         // 届いた: まだ届いていないキーの印を消す
         atomic_clear_bit(late_pressed, event->position);
@@ -265,7 +267,7 @@ bool kanji_chord_kana_pressed(const struct zmk_behavior_binding_event *event, ui
                 duplicate ? NULL : find_chord(set, held_len + 1, &more, &partial);
             if (!duplicate && partial) {
                 // 表の組み合わせの途中か、そろった
-                hold(event, (uint8_t)kana, send, ctx);
+                hold(event, (uint8_t)kana, send);
                 if (exact != NULL && !more) {
                     decide(); // そろって、これより大きい組み合わせもない: すぐ送る
                 } else {
@@ -282,7 +284,7 @@ bool kanji_chord_kana_pressed(const struct zmk_behavior_binding_event *event, ui
         return false;
     }
 
-    hold(event, (uint8_t)kana, send, ctx);
+    hold(event, (uint8_t)kana, send);
     first_timestamp = event->timestamp;
     // 押した時刻から chord-ms たったら決める（combos などで遅れて届いたときは、すぐ見直す）
     check_timeout();
@@ -371,7 +373,7 @@ ZMK_SUBSCRIPTION(kanji_chord, zmk_position_state_changed);
 #else // 漢字のキー（kanji_key）がない、または表に同時押しがない: 何も預からない
 
 bool kanji_chord_kana_pressed(const struct zmk_behavior_binding_event *event, uint32_t kana,
-                              kanji_chord_send_kana_t send, const void *ctx) {
+                              kanji_chord_send_kana_t send) {
     return false;
 }
 

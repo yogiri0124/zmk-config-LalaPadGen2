@@ -55,6 +55,36 @@ config ZMK_BEHAVIOR_CARRY
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_CARRY_ENABLED)
 
+config ZMK_BEHAVIOR_CONTEXT
+    bool "Key whose output depends on the characters typed before it (zmk,behavior-context, zmk,context-rules)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_CONTEXT_ENABLED)
+
+config ZMK_BEHAVIOR_MORPH
+    bool "Key that sends a different keycode while a modifier is held (zmk,behavior-morph)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_MORPH_ENABLED)
+
+config ZMK_BEHAVIOR_TEXT
+    bool "Send a text from the texts table (zmk,behavior-text, zmk,texts)"
+    default y
+    depends on ZMK_BEHAVIOR_KANA && DT_HAS_ZMK_BEHAVIOR_TEXT_ENABLED
+
+config ZMK_BEHAVIOR_BURST
+    bool "Key that taps a keycode N times and repeats while held (zmk,behavior-burst)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_BURST_ENABLED)
+
+config ZMK_BEHAVIOR_LEADER
+    bool "Leader key (zmk,behavior-leader, zmk,leader-sequences)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_LEADER_ENABLED)
+
+config ZMK_TRIGGERS
+    bool "Table of states that run a binding when they become true or false (zmk,triggers)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_TRIGGERS_ENABLED)
+
 config ZMK_BEHAVIOR_ALT_CODE
     bool "Windows Alt code behavior (zmk,behavior-alt-code)"
     default y
@@ -64,6 +94,11 @@ config ZMK_TP_KEYS
     bool "Trackpad to keys input processor (zmk,input-processor-tp-keys)"
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_INPUT_PROCESSOR_TP_KEYS_ENABLED && ZMK_POINTING)
+
+config ZMK_TP_ZONES
+    bool "Trackpad zones (zmk,tp-zones)"
+    default y
+    depends on ZMK_TP_KEYS && ZMK_BEHAVIOR_TP && DT_HAS_ZMK_TP_ZONES_ENABLED
 
 config ZMK_SCROLL_SNAP_GATE
     bool "Scroll snap gate input processor (zmk,input-processor-scroll-snap-gate)"

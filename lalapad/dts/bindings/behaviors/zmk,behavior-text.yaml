@@ -1,0 +1,9 @@
+# 文を送る behavior（引数 1 つ: 文の表 zmk,texts の番号。0 から）。
+#   &text 0
+# 押したときに 1 回送る（離したときは何もしない）。送っている途中にもう一度押した分は、後ろに並べる。
+
+description: Send a text (a sequence of keys, Alt-code characters, kana) from the texts table
+
+compatible: "zmk,behavior-text"
+
+include: one_param.yaml

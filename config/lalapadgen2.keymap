@@ -8,6 +8,9 @@
 #include <behaviors/kana.dtsi>
 #include <dt-bindings/kana/kanji.h>
 #include <dt-bindings/lalapad/alt.h>
+#include <dt-bindings/lalapad/ctx.h>
+#include <dt-bindings/lalapad/trigger.h>
+#include <dt-bindings/lalapad/text.h>
 #include <dt-bindings/lalapad/latch.h>
 #include <dt-bindings/lalapad/seq.h>
 #include <dt-bindings/lalapad/tp_keys.h>
@@ -73,6 +76,13 @@
     passive-positions = <30 31 32 35 36 37 38 39 40 41>;
 };
 
+// 打鍵中の誤タッチを無視する（自作モジュール lalapad/ の tp_keys.c）。文字などのキー（修飾キー・レイヤーのキー・
+// トラックパッドのモードのキーは除く）を押してから、この時間（ミリ秒）のうちにトラックパッドに触れ始めたら、その触れ方は
+// 指を離すまで、動きもタップもジェスチャーも捨てる。先に触れていた指は、後から打鍵しても止まらない。0 なら使わない。
+&zip_tp_keys {
+    ignore-after-typing-ms = <150>;
+};
+
 
 / {
     // 固定のキーで選べる対象の一覧（自作モジュール lalapad/ の zmk,latch-targets）。番号は上の LT_ と同じ順番。
@@ -98,6 +108,90 @@
             bindings = <&kana_sw KANA_SW_ON>, <&kana_sw KANA_SW_OFF>;
             state-layer = <KANA_LAYER>;
         };
+    };
+
+    // かな入力の時間の設定（自作モジュール lalapad/ の zmk,kana-output。1 つだけ置く）。かな（&kana_key）・漢字（&kanji_key）・
+    // 打鍵の列（&seq）・かなモードのオン／オフ（&kana_sw）で共通（キーの定義ごとには持たない）。変えるときは、ここに書く:
+    // - tap-ms（既定 5）: 1 キーを押してから離すまでの時間     - wait-ms（既定 5）: 離してから次のキーを押すまでの時間
+    // - ime-resync-ms（既定 1000）: これ以上打っていなかったら、次の 1 文字の前に IME オンを送り直す（0 で送り直さない）
+    // - chord-ms（既定 40）: かなキーの同時押しで漢字を出すとき、同時に押したとみなす時間（0 で同時押しを使わない）
+    kana_output {
+        compatible = "zmk,kana-output";
+    };
+
+    // 直前の文字で出すものが変わるキー（&ctx）の規則の表（自作モジュール lalapad/ の zmk,context-rules。1 つだけ置く）。
+    // 子ノード 1 つが規則 1 つ（名前は自由。順番は、同じ長さの after が重なったときだけ意味がある: 先に書いたものを使う）:
+    // - key = <CX(0)>;        どのキーの規則か（&ctx の引数と同じ値）
+    // - after = <T H>;        直前に出した文字の並び（古い順。8 つまで）。書かなければ、いつでも当てはまる。
+    //                         書けるもの: ふつうのキー（A、COMMA、EXCL など。英字は大文字・小文字を区別しない）、
+    //                         CX_KANA(KN_…)（かな）、CX_KANJI(KJ_…)（漢字）、CX_START（語の頭。Space・Enter・Tab の直後）
+    // - bindings = <&kp E>;   出すキー 1 つ（&kp・&kana_key・マクロなど）       - repeat;   bindings の代わり。直前の文字をもう一度出す
+    // - within-ms = <150>;    直前の文字から、この時間以内に押したときだけ当てはまる
+    // - idle-ms = <300>;      最後のキー入力から、この時間以上あけて押したときだけ当てはまる（after がなくても書ける。
+    //                         within-ms と両方書くと、その間のときだけ）
+    // 同じキーの規則がいくつも当てはまるときは、after がいちばん長いものを使う。どれも当てはまらなければ、&ctx の引数の文字を出す。
+    // 例:  th_e { key = <CX(0)>; after = <T H>; bindings = <&kp E>; };     again { key = <CX(0)>; repeat; };
+    context_rules {
+        compatible = "zmk,context-rules";
+    };
+
+    // リーダーキー（&leader）の並びの表（自作モジュール lalapad/ の zmk,leader-sequences。1 つだけ置く）。
+    // 子ノード 1 つが並び 1 つ（名前は自由）:
+    // - key-positions = <18 20>;   リーダーキーのあとに順に押すキーの位置（1〜8 個。トラックパッドの位置 52〜67 も書ける）
+    // - bindings = <&mc3>;         出すキー 1 つ（押してすぐ離す。&kp・マクロ・&kana_key など）
+    // - layers = <KANA_LAYER>;     このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも。同じ位置の並びが重なったら、
+    //                              layers に書いた有効なレイヤーがいちばん上のものを使う）
+    // - leader = <1>;              どのリーダーキーの並びか（&leader の引数。書かなければ 0）
+    // 並びのキーは、キーマップには渡らない（そのキーの割り当ては働かない）。表のどの並びにも続かないキーを押すと、何も出さずに終わる。
+    // timeout-ms（既定 1000）: キーを押してからこの時間、次のキーを押さなければやめる。ここに書く:  timeout-ms = <1000>;
+    // 例:  date { key-positions = <18 20>; bindings = <&kp F5>; };
+    leader_sequences {
+        compatible = "zmk,leader-sequences";
+    };
+
+    // トラックパッドの区画の一覧（自作モジュール lalapad/ の zmk,tp-zones。1 つだけ置く）。子ノード 1 つが区画 1 つ（名前は自由）。
+    // 指が触れ始めた位置が区画の中なら、指を離すまで、そのトラックパッドの働きを変える:
+    // - x = <85 100>; y = <0 100>;   範囲（幅・高さに対する百分率。書かなければ 0〜100）
+    // - pad = "right";               使うトラックパッド（"left"・"right"。書かなければ両方）
+    // - layers = <KANA_LAYER>;       このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも）
+    // - mode = <TP_DIAL>;            触れている間のモード（下の tp_modes の番号。&tp のキーを押しているのと同じ）
+    // - bindings = <8 つ>;           その触れ方のタップ・ジェスチャーの代わりに出すキー（押してすぐ離す。&trans は、ふつうのまま）:
+    //                                タップ、2 本指タップ、3 本指タップ、3 本指を右へ・左へ・上へ・下へ、ピンチ
+    // mode か bindings のどちらかは必ず書く。当てはまる区画がいくつもあるときは、先に書いたものを使う。
+    // 例:  dial { pad = "right"; x = <85 100>; mode = <TP_DIAL>; };
+    tp_zones {
+        compatible = "zmk,tp-zones";
+    };
+
+    // 状態の表（自作モジュール lalapad/ の zmk,triggers）。状態が成り立ったとき・成り立たなくなったときに、キーを 1 回出す
+    // （押してすぐ離す）。子ノード 1 つが 1 件:
+    // - on = <状態 ...>;            見る状態（1〜8 個。どれか 1 つでも成り立てば「成り立った」。all; を書くと、全部のとき）
+    //     TG_LAYER(レイヤー)  レイヤーが有効          TG_OUT_USB / TG_OUT_BLE  いまの出力先が USB / Bluetooth
+    //     TG_PROFILE(番号)    出力先が Bluetooth のその番号（0 から）   TG_USB_POWER  USB のケーブルがつながっている
+    //     TG_LED(TG_LED_CAPS) PC の Lock のランプ（TG_LED_NUM・CAPS・SCROLL・COMPOSE・KANA）
+    //     TG_IDLE             しばらく操作していない  TG_BATTERY_BELOW(20)  左の電池が 20％ より少ない
+    //     TG_BOOT             起動した                TG_NOT(状態)  その状態が成り立っていない
+    // - bindings = <成り立ったときのキー>, <成り立たなくなったときのキー>;   2 つ目は省ける。1 つ目だけ要らないなら &none
+    // 起動の時点で成り立っている件は、起動のあとに 1 回出す。
+    // 例:  usb_layer { on = <TG_OUT_USB>; bindings = <&tog 5>, <&tog 5>; };
+    triggers {
+        compatible = "zmk,triggers";
+    };
+
+    // 文の表（自作モジュール lalapad/ の zmk,texts）。&text 番号 で、ここに書いた文を送る。番号は、書いた順に 0 から
+    // （途中に足すと後ろの番号がずれるので、後ろに足す）。子ノード 1 つが文 1 つ:
+    // - steps = <...>;   送るものの並び（200 個まで）
+    //     A、RET、LS(UP)、LC(S)   キー 1 つ（修飾キーつきも書ける）      TX_ALT(0x9085)   Alt コードで 1 文字（&alt と同じ文字コード）
+    //     TX_KANA(KN_KA)          かな 1 文字（かな配列モード中だけ）     TX_KANJI(KJ_…)   漢字 1 文字（かな配列モード中だけ）
+    //     TX_REP(7)               次の 1 つを 7 回                        TX_WAIT(100)     そこまでを送り終えてから 100 ms 待つ
+    // - ime;             かな配列モードでないとき、キーの前に IME オンを送る（&seq の SQ_IME と同じ）
+    // キー・かな・漢字は、かなと同じ送り方（先に打ったかなを追い越さない。送る間は、押している Shift・Ctrl を隠す）。
+    // Alt コードの文字は、alt-code に書いたキー（&alt）と同じ送り方。
+    // 例:  cut  { steps = <HOME RET TX_REP(3) SPACE LEFT>; };        sel7 { steps = <TX_REP(7) LS(UP)>; };
+    //      name { steps = <TX_ALT(0x9085) TX_ALT(0x91BA)>; };        // 「水村」
+    texts {
+        compatible = "zmk,texts";
+        alt-code = <&alt>;
     };
 
     // トラックパッドのモードの一覧（自作モジュール lalapad/ の zmk,tp-modes）。番号は上の TP_ と同じ順番。
@@ -182,18 +276,21 @@
             #binding-cells = <2>;
         };
 
-        // Num Word（自作モジュール lalapad/ の zmk,behavior-word-layer）: 数字レイヤーを、数字と continue-list のキー
-        // （Backspace・Delete・. , + - * / =）を押している間だけ続け、ほかのキーを押すと自動で戻す。Shift などの修飾キーでは
-        // 戻さない（ignore-modifiers）。ほかの操作（20＋21 のコンボの &to など）で数字レイヤーが解除されたら、こちらも終わる。
+        // Num Word（自作モジュール lalapad/ の zmk,behavior-word-layer）: 数字レイヤーを、continue-positions に並べた位置の
+        // キーを押している間だけ続け、ほかの位置のキーを押すと、そのキーが数字レイヤーのキーとして出た直後に自動で戻す
+        // （次のキーからは、戻った先のレイヤーのキー）。並べてある位置（数字レイヤーの割り当て。割り当てを変えても、続く位置は変わらない）:
+        //   数字 0〜4・10〜14、数字に Shift を付けた記号 8（#）・15（$）・27（*）、6（Delete）、29（=）、36（Backspace）、
+        //   修飾キー 32（Alt）・34（Shift）・39（Win）・62・67（トラックパッドの Ctrl）
+        // ほかの操作（20＋21 のコンボの &to など）で数字レイヤーが解除されたら、こちらも終わる。
         // 記号レイヤー（38）を押したら終える（exit-layers）: 数字レイヤーと記号レイヤーが同時に有効になると
         // システムレイヤー（bootloader・BT_CLR など）になるため。Num Word の間に 38 を押すと、記号レイヤーになる。
+        // 続けるキーは、キーコードでも決められる（continue-list = <BSPC DEL …>;・ignore-numbers;・ignore-modifiers; など。
+        // 位置と両方を書くと、並べた位置のキーは続け、ほかのキーは出たキーコードで決める。今は位置だけ）。
         // 使い方: &num_word SECONDARY_LAYER
         num_word: num_word {
             compatible = "zmk,behavior-word-layer";
             #binding-cells = <1>;
-            continue-list = <BSPC DEL DOT COMMA PLUS MINUS STAR FSLH EQUAL>;
-            ignore-numbers;
-            ignore-modifiers;
+            continue-positions = <0 1 2 3 4 6 8 10 11 12 13 14 15 27 29 32 34 36 39 62 67>;
             exit-layers = <TERTIARY_LAYER>;
         };
 
@@ -221,11 +318,11 @@
             compatible = "zmk,behavior-hold-tap";
             #binding-cells = <2>;
             flavor = "tap-preferred";
-            tapping-term-ms = <350>;
+            tapping-term-ms = <200>;
             quick-tap-ms = <200>;
-            // require-prior-idle-ms（以前は 125）は外した。直前の打鍵から 125ms 以内に押すと、長押ししても
-            // Shift にならず、押したままのタップとして rrrr と連続入力になったため。戻すときは次の行を足す
-            //   require-prior-idle-ms = <125>;
+            // 元のファームウェアと同じ設定（200ms・require-prior-idle 125）。直前の打鍵から 125ms 以内に押すと、
+            // 長押ししても Shift などにならず、押したままのタップとして rrrr と連続入力になる
+            require-prior-idle-ms = <125>;
             bindings = <&kp>, <&kp>;
         };
         mt3: mt3 {
@@ -242,6 +339,8 @@
         // 定義は種類ごとに 1 つで、中身は割り当てのときの引数で選ぶ（対象・文字・モードごとにキーを定義しない）:
         //   hold・lock・on・off・once: 固定     lock_clear: 固定の解除     lyr_hold: レイヤーの固定（固定のキーの対象）
         //   tp: トラックパッドのモード           carry: 修飾キーを押したままキーを続けて送る（Alt+Tab など）
+        //   ctx: 直前の文字で出すものが変わるキー       morph: Shift を押しているかどうかで出すキーが変わる
+        //   leader: リーダーキー（押したあとのキーの並びで、キーを出す）
         //   seq: 打鍵の並び（記号・カッコ）      alt: Alt コードで送る文字   kana_: かな    num_: Num Word    link_: Chrome のリンク
         // display-name は、キーの上に出す短い名前（9 文字まで）。
 
@@ -310,10 +409,67 @@
         // 押し始めたときのレイヤーを離す（&mo のキーを離す）か、ほかのキー（キーコードを送るもの。クリックやレイヤーのキーは除く）を押すと
         // 修飾キーを離す（Alt+Tab なら、選んだウィンドウに切り替わる）。
         // 同じ修飾キーのキーどうしは修飾キーを共有するので、どちらから押し始めても、途中で入れ替えてもよい
+        // timeout-ms: 送るキーを離してから、この時間 &carry のキーを押さなければ、修飾キーを離す（0 なら時間では離さない）
         carry: carry {
             compatible = "zmk,behavior-carry";
             display-name = "Carry";
             #binding-cells = <2>;
+            timeout-ms = <10000>;
+        };
+
+        // --- text: 文を送る（自作モジュール lalapad/ の zmk,behavior-text） ---
+        // 上の texts に書いた文を、番号で選んで送る: &text 0。押したときに 1 回送る（長さは、引数に縛られない）。
+        // 短い記号・カッコは、今までどおり &seq・&alt で書ける
+        text: text {
+            compatible = "zmk,behavior-text";
+            display-name = "Text";
+            #binding-cells = <1>;
+        };
+
+        // --- burst: キーをまとめて送り、押している間くり返す（自作モジュール lalapad/ の zmk,behavior-burst） ---
+        // 何を何回送るかは引数で選ぶ: &burst 送るキー 回数
+        //   &burst LS(UP) 7     Shift+↑ を 7 回（7 文字ぶん選ぶ）       &burst DOWN 5     ↓ を 5 回
+        // 押したままにすると、delay-ms（既定 400）後から interval-ms（既定 80）ごとに、同じ回数ぶんをくり返す。
+        // 離すと止まる（送っている途中の 1 度ぶんは、最後まで送る）。
+        burst: burst {
+            compatible = "zmk,behavior-burst";
+            display-name = "Burst";
+            #binding-cells = <2>;
+        };
+
+        // --- morph: Shift を押しているかどうかで、出すキーが変わる（自作モジュール lalapad/ の zmk,behavior-morph） ---
+        // どの組み合わせにするかは引数で選ぶ: &morph ふつうのときのキー Shift を押しているときのキー
+        //   &morph COMMA SEMI      ふつうは「,」、Shift で「;」          &morph BSPC DEL    ふつうは Backspace、Shift で Delete
+        //   &morph N1 LS(N2)       ふつうは「1」、Shift で Shift+2（2 つ目に付けた修飾キーは、そのままかかる）
+        // 2 つ目のキーを押している間は、押している Shift を PC から隠す（「;」が「:」にならないように。その間に押した
+        // ほかのキーにも Shift がかからない）。&sk や固定の Shift でも変わる。
+        // きっかけを Shift 以外にするときだけ、定義をもう 1 つ足す（mods = <(MOD_LCTL|MOD_RCTL)>; など）
+        morph: morph {
+            compatible = "zmk,behavior-morph";
+            display-name = "Morph";
+            #binding-cells = <2>;
+        };
+
+        // --- leader: リーダーキー（自作モジュール lalapad/ の zmk,behavior-leader） ---
+        // 押して離したあと、キーを順に押すと、上の leader_sequences に書いた並びのキーを出す。引数は、リーダーの番号
+        // （ふつうは &leader 0。並びの組を分けたいときに &leader 1 などを置き、並びに leader = <1>; と書く）。
+        // やめるには、時間切れを待つか、同じリーダーキーをもう一度押す
+        leader: leader {
+            compatible = "zmk,behavior-leader";
+            display-name = "Leader";
+            #binding-cells = <1>;
+        };
+
+        // --- ctx: 直前の文字で出すものが変わるキー（自作モジュール lalapad/ の zmk,behavior-context） ---
+        // 何のあとで何を出すかは、上の context_rules に書く。引数は、このキーの名前:
+        //   &ctx CX(0)             専用のキー（番号は自由）。当てはまる規則がなければ何も出さない
+        //   &ctx F                 当てはまる規則がなければ F を出す（文字のキーを置き換える使い方）
+        //   &ctx CX_KANA(KN_KA)    当てはまる規則がなければ「か」を出す（かな配列モード中）
+        // 引数が 1 つなので、hold-tap のタップ側にも置ける（bindings = <&kp>, <&ctx>;）
+        ctx: ctx {
+            compatible = "zmk,behavior-context";
+            display-name = "Context";
+            #binding-cells = <1>;
         };
 
         // --- lyr_hold: レイヤーの固定（自作モジュール lalapad/ の zmk,behavior-layer-lock） ---
@@ -384,7 +540,7 @@
         // 漢字を送る（&kanji_key KJ_… など。名前と番号は lalapad/include/dt-bindings/kana/kanji.h。
         // docs/google-ime/kanji.tsv から docs/tools/gen_kanji.py で作る）。番号の符号（「;」＋英字 2 文字）を
         // かなと同じ送信キューで送り、PC 側の Mozkey のローマ字テーブルが漢字に変える。かなモードの間だけ働く。
-        // kanji.tsv の「同時押し」に書いたかなのキーを同時に押しても漢字が出る（同時とみなす時間は chord-ms。既定 40 ms）
+        // kanji.tsv の「同時押し」に書いたかなのキーを同時に押しても漢字が出る（同時とみなす時間は、上の kana_output の chord-ms。既定 40 ms）
         kanji_key: kanji_key {
             compatible = "zmk,behavior-kanji";
             #binding-cells = <1>;

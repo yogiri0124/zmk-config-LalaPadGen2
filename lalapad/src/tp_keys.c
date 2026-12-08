@@ -46,6 +46,25 @@
  *   届かなかったとみなして、新しい組にする。
  * - 2 本指のピンチ（BTN_7 と Ctrl＋ホイール）は考えていない（ドライバの設定でピンチを無効にしてある）。
  *
+ * - 区画（zmk,tp-zones。一覧は tp_zones.c）: ドライバが触れ始めに 1 回送る位置（INPUT_EV_ABS の INPUT_ABS_X、続けて
+ *   INPUT_ABS_Y。千分率。CONFIG_INPUT_IQS9151_REPORT_TOUCH_POSITION。「触れた」の直前に届く）が区画の中なら、その触れ方の間だけ、
+ *   区画のモードを、そのトラックパッドだけで押しているのと同じにする（キーで押したモードより後に押した扱いなので、
+ *   区画のモードが働く）。指を離したら、モードのキーを離したのと同じ（低速・スナップも戻す）。
+ *   区画は、次に触れるまで覚えておき、その間に届くタップ・ジェスチャー（ドライバは、指を離した後にタップを送る）を、
+ *   区画の bindings のキー（押してすぐ離す。Default のレイヤーで押したものとして渡す）に変える（&trans はそのまま通す）。
+ *   位置が届かなかった触れ方（位置のない「触れた」）は、区画なし。位置の入力は、区画を使わないビルドでも、ここで止める
+ *   （リスナーに通すと、カーソルの位置として扱われるため）。
+ *
+ * - 打鍵中の誤タッチ（ignore-after-typing-ms。0 なら使わない）: 文字などのキー（キーボードのキーコード。修飾キーは除く）を
+ *   押してから、この時間のうちに始まった触れ方は、指を離して次に触れるまで、まるごと捨てる（動き・タップ・
+ *   ジェスチャー・離した後の慣性・区画）。触れ方の始まりで決めるので、先に触れていた指は、後から打鍵しても止まらない
+ *   （触れたままキーを押す操作はそのまま使える）。修飾キー・レイヤーのキー・モードのキー・マウスのボタンは打鍵に
+ *   数えない（Ctrl を押しながらのクリック・スクロール、モードのキーを押しながらの操作のため）。トラックパッド由来の
+ *   キー（タップ・ジェスチャーの位置 POS_TP_*、ここから送るキー）と、Alt コードの送信が自分で送るキーも数えない。
+ *   打鍵の記録は typing_activity.c（Alt コードが送っている間に預かるキーも、押した時点で数えるために、
+ *   Alt コードの listener より前に置いてある）。
+ *   「触れた」が届かないトラックパッドでは、触れ方が分からないので、入力ごとに、直前の打鍵からの時間で捨てる。
+ *
  * 入力処理は入力スレッドで呼ばれる。behavior はシステムワークキューで呼ぶ（自作の behavior は状態を
  * システムワークキューだけで触る前提のため）ので、送るものを列に預けてワークで送る。送るワークの予約も
  * システムワークキューだけで行う（入力スレッドから予約し直すと、押してから離すまでの待ち時間が飛ぶため）。
@@ -74,17 +93,25 @@
 
 #include <dt-bindings/lalapad/tp_keys.h>
 
+#include "cursor_slow.h"
+#include "kana_output.h"
 #include "layer_lock.h"
+#include "scroll_snap_gate.h"
 #include "split_link.h"
 #include "tp_keys.h"
 #include "tp_positions.h"
+#include "typing_activity.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 #define TRANS_BEHAVIOR_NAME DEVICE_DT_NAME(DT_NODELABEL(trans))
 
-/* 同時に押しておけるモードのキーの数 */
-#define MAX_HELD_MODES 4
+/* 同時に押しておけるモードのキーの数（区画のモードの分を含む。トラックパッド 1 つに 1 つ） */
+#define MAX_HELD_MODES 6
+/* 区画のモード・タップ・ジェスチャーのキーを押すときに渡すキー位置（キーマップにない位置。左右で分ける） */
+#define ZONE_POSITION(side) (ZMK_KEYMAP_LEN + 0x1000 + (side))
+/* 区画のタップ・ジェスチャーのキーを、押してから離すまでの時間 */
+#define ZONE_TAP_MS 10
 /* 見分ける入力デバイス（トラックパッド）の数 */
 #define MAX_SLOTS 4
 /* 一筆書きで覚える向きの数（dt-bindings/lalapad/tp_keys.h の TP_STROKE4 まで） */
@@ -102,9 +129,13 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define MAX_STEPS_PER_EVENT MAX_PENDING_STEPS
 /* 捨てるタップ・ジェスチャー（INPUT_BTN_0〜7） */
 #define NUM_BUTTONS 8
+/* 打鍵の後、この時間のうちに始まった触れ方を捨てる（0 なら使わない。入力処理のノードは 1 つ） */
+#define TYPING_IGNORE_MS DT_INST_PROP(0, ignore_after_typing_ms)
 
 struct held_mode {
     const struct tp_keys_mode *mode;
+    /* このトラックパッドだけで働く（区画のモード。NULL なら、どのトラックパッドでも） */
+    const struct device *only_dev;
     int layer;
     uint32_t position;
     /* 押すたびに変わる番号（同じキーを離してすぐ押し直したとき、前の押し方の分と見分ける） */
@@ -139,6 +170,20 @@ struct slot {
     uint32_t released_ms;
     /* 捨てたタップ・ジェスチャーのボタン（「離した」も捨てる。押すたびに決め直す） */
     uint8_t buttons_dropped;
+    /* 打鍵中の誤タッチ: 今の触れ方（次に触れるまで）を捨てる。reject_fresh は、位置が届いたときに決めた
+     * （次の「触れた」では決め直さない） */
+    bool rejected;
+    bool reject_fresh;
+    /* 区画: 今の触れ方（指を離した後、次に触れるまでを含む）が始まった区画（NULL なら区画なし） */
+    const struct tp_keys_zone *zone;
+    /* 位置が届いて、まだ「触れた」が届いていない（次の「触れた」は、この位置の触れ方） */
+    bool zone_fresh;
+    /* 位置の X が届いて、Y を待っている（Y が届いたら、触れ始めの位置が決まる） */
+    bool pos_x_valid;
+    uint16_t pos_x;
+    /* 区画のモードを働かせている（指を離すまで）。zone_seq は、押したことにしたモードの seq（キーを送らないモードは 0） */
+    bool zone_on;
+    uint32_t zone_seq;
     /* 同期（sync）のない動きを受け取った後で、同じ組の続きを待っているか、その組を捨てているか
      * （ドライバは X と Y、横と縦のホイールを 1 組で送る。組の途中でモードが変わっても、組ごとに同じ扱いにする） */
     bool in_frame;
@@ -168,6 +213,10 @@ struct action {
     uint16_t tap_ms;
     /* 動かした量で送る分（そのキーを押している間だけ送る。待っておける数を限る） */
     bool motion;
+    /* 動かした量で送る分の、動かしたトラックパッド（区画のモードに変わったとき、そのトラックパッドの分だけ捨てる） */
+    const struct device *dev;
+    /* 区画のタップ・ジェスチャーのキー（クリックなど。押すときに、IME の状態がわからなくなったと知らせる） */
+    bool pointer;
 };
 
 /* 以下はすべて lock で守る（入力スレッドとシステムワークキューから触る） */
@@ -257,8 +306,14 @@ static bool any_converted(const struct held_mode *hm, uint8_t side, size_t first
     return false;
 }
 
-static const struct held_mode *active_mode(void) {
-    return held_len > 0 ? &held[held_len - 1] : NULL;
+/* dev のトラックパッドで働くモード（最後に押したもの。dev が NULL なら、どのトラックパッドでも働くものだけ） */
+static const struct held_mode *active_mode(const struct device *dev) {
+    for (size_t i = held_len; i > 0; i--) {
+        if (held[i - 1].only_dev == NULL || held[i - 1].only_dev == dev) {
+            return &held[i - 1];
+        }
+    }
+    return NULL;
 }
 
 static bool is_held(uint32_t seq) {
@@ -281,18 +336,19 @@ static void remove_queued(size_t i) {
     queue_len--;
 }
 
-/* 送る列から、動かした量で送る分（まだ送っていないもの）を捨てる */
-static void drop_queued_motion(void) {
+/* 送る列から、動かした量で送る分（まだ送っていないもの）を捨てる。dev が NULL なら全部、そうでなければ、
+ * そのトラックパッドで動かした分だけ（もう押したキーの「離す」は、列ではなく送る側が持っているので、そのまま出る） */
+static void drop_queued_motion(const struct device *dev) {
     for (size_t i = queue_len; i > 0; i--) {
-        if (queue[i - 1].motion) {
+        if (queue[i - 1].motion && (dev == NULL || queue[i - 1].dev == dev)) {
             remove_queued(i - 1);
         }
     }
 }
 
-/* 送る列に足す。足したら true */
+/* 送る列に足す。足したら true。motion は、dev のトラックパッドを動かした量で送る分か（そうでなければ dev は NULL） */
 static bool enqueue(const struct held_mode *hm, const struct zmk_behavior_binding *b, int layer,
-                    bool motion) {
+                    bool motion, const struct device *dev) {
     if (!motion && is_trans(b)) {
         return false;
     }
@@ -308,7 +364,7 @@ static bool enqueue(const struct held_mode *hm, const struct zmk_behavior_bindin
             }
         }
         if (other) {
-            drop_queued_motion();
+            drop_queued_motion(NULL);
             pending = 0;
         }
         if (is_trans(b) || pending >= MAX_PENDING_STEPS) {
@@ -326,6 +382,7 @@ static bool enqueue(const struct held_mode *hm, const struct zmk_behavior_bindin
         .seq = hm->seq,
         .tap_ms = hm->mode->tap_ms,
         .motion = motion,
+        .dev = dev,
     };
     return true;
 }
@@ -349,7 +406,7 @@ static bool finish_stroke(struct slot *s) {
                 int layer;
                 const struct zmk_behavior_binding *b = resolve(&s->stroke, s->side, i, &layer);
                 if (b != NULL) {
-                    queued = enqueue(&s->stroke, b, layer, false);
+                    queued = enqueue(&s->stroke, b, layer, false, NULL);
                 }
                 break;
             }
@@ -364,6 +421,11 @@ static bool finish_stroke(struct slot *s) {
 static struct action current;
 static bool current_pressed;
 
+/* 打鍵中の誤タッチ: 打鍵してから TYPING_IGNORE_MS のうちか（打鍵の記録は typing_activity.c。入力スレッドからも呼ぶ） */
+static bool typing_recent(void) {
+    return TYPING_IGNORE_MS != 0 && typing_activity_within(TYPING_IGNORE_MS);
+}
+
 static void invoke(const struct action *a, bool pressed) {
     struct zmk_behavior_binding_event event = {
         .layer = a->layer,
@@ -373,7 +435,15 @@ static void invoke(const struct action *a, bool pressed) {
         .source = ZMK_POSITION_STATE_CHANGE_SOURCE_LOCAL,
 #endif
     };
+    if (pressed && a->pointer) {
+        // 区画のタップ・ジェスチャーのキー: トラックパッドのクリック・ジェスチャーのキー位置（52〜67）を押したときと
+        // 同じく、IME の状態がわからなくなったものとして扱う（キー位置の出来事を通らないので、ここで知らせる）
+        kana_output_pointer_used();
+    }
+    // ここから送るキーは、打鍵に数えない（すぐに出るキーコードだけ見分けられる。マクロなど、後から出る分は数える）
+    typing_activity_exclude(true);
     zmk_behavior_invoke_binding(a->binding, event, pressed);
+    typing_activity_exclude(false);
 }
 
 /* 送ってよい次の分を取り出す。なければ false */
@@ -455,7 +525,7 @@ void tp_keys_mode_pressed(const struct tp_keys_mode *mode,
         gen++;
         // 前のモードで動かした量で送るはずだった、まだ送っていない分は捨てる（後から押したモードが働いている間に、
         // 前のモードの矢印などが送られ続けないように）
-        drop_queued_motion();
+        drop_queued_motion(NULL);
         // 描きかけの一筆書きは捨てる（後から押したモードが働くので、前のモードで描いた分を、指を離したときに
         // 送らないように）
         for (size_t i = 0; i < MAX_SLOTS; i++) {
@@ -568,9 +638,10 @@ static struct slot *find_slot(const struct device *dev) {
 }
 
 /* 縦か横を決めて、step ごとにその向きの binding を送る。dx・dy は指を動かした向き（右・下が正）。
- * side は左右のトラックパッド、first は表の上・下・左・右の先頭。送るものを足したら true */
+ * s は動かしたトラックパッド、first は表の上・下・左・右の先頭。送るものを足したら true */
 static bool convert_motion(struct axis_acc *acc, int32_t dx, int32_t dy, uint16_t step,
-                           const struct held_mode *hm, uint8_t side, size_t first) {
+                           const struct held_mode *hm, const struct slot *s, size_t first) {
+    const uint8_t side = s->side;
     acc->x += dx;
     acc->y += dy;
 
@@ -597,11 +668,11 @@ static bool convert_motion(struct axis_acc *acc, int32_t dx, int32_t dy, uint16_
     bool queued = false;
     for (int i = 0; i < MAX_STEPS_PER_EVENT && *v >= step; i++) {
         *v -= step;
-        queued |= enqueue(hm, pos, pos_layer, true);
+        queued |= enqueue(hm, pos, pos_layer, true, s->dev);
     }
     for (int i = 0; i < MAX_STEPS_PER_EVENT && *v <= -(int32_t)step; i++) {
         *v += step;
-        queued |= enqueue(hm, neg, neg_layer, true);
+        queued |= enqueue(hm, neg, neg_layer, true, s->dev);
     }
     // 上限で打ち切った残りは捨てる（後からまとめて出ないように）
     if (abs(*v) >= step) {
@@ -648,7 +719,7 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
     // モードのキーを押していれば捨て、押していなければカーソル・スクロールとして通す
     // （切断より後に初めて使われる右の slot でも同じ。tp_keys_split_disconnected が触れていない状態にできないため）
     if (split_slot_lost(s)) {
-        return active_mode() != NULL;
+        return active_mode(s->dev) != NULL;
     }
     // 指を動かした向き（右・下が正）。ドライバは、ホイールを指を下へ動かした量、
     // 横ホイールを指を左へ動かした量で送る
@@ -694,7 +765,7 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
     }
     const bool coasting = s->touch_known && !s->touching;
     bool *converted = is_cursor ? &s->converted_cursor : &s->converted_scroll;
-    const struct held_mode *hm = active_mode();
+    const struct held_mode *hm = active_mode(s->dev);
 
     if (hm != NULL && hm->mode->kind == TP_KEYS_KIND_STROKE && is_cursor) {
         if (!coasting) {
@@ -707,9 +778,9 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
         (is_cursor ? hm->convert_cursor[s->side] : hm->convert_scroll[s->side])) {
         if (!coasting) {
             *queued |= is_cursor ? convert_motion(&s->cursor, dx, dy, hm->mode->cursor_step, hm,
-                                                  s->side, TP_KEYS_CURSOR_FIRST)
+                                                  s, TP_KEYS_CURSOR_FIRST)
                                  : convert_motion(&s->scroll, dx, dy, hm->mode->scroll_step, hm,
-                                                  s->side, TP_KEYS_SCROLL_FIRST);
+                                                  s, TP_KEYS_SCROLL_FIRST);
             *converted = true;
         }
         return true;
@@ -734,12 +805,135 @@ static bool split_slot_lost(const struct slot *s) {
 #endif
 }
 
+/* 区画のモードを終える（働かせていなければ何もしない。区画そのものは覚えたまま） */
+static void zone_end(struct slot *s) {
+    if (!s->zone_on) {
+        return;
+    }
+    s->zone_on = false;
+    const struct tp_mode *mode = s->zone != NULL ? s->zone->mode : NULL;
+    if (s->zone_seq != 0) {
+        for (size_t i = held_len; i > 0; i--) {
+            if (held[i - 1].seq == s->zone_seq) {
+                remove_held(i - 1);
+                break;
+            }
+        }
+        s->zone_seq = 0;
+    }
+    if (mode != NULL && mode->scroll_snap) {
+        scroll_snap_gate_hold_dev(s->dev, false);
+    }
+    if (mode != NULL && mode->cursor_slow) {
+        cursor_slow_hold_dev(s->dev, false);
+    }
+}
+
+/* 触れ始めの位置（千分率）が届いた: 区画を決めて、区画のモードを働かせる */
+static void zone_begin(struct slot *s, uint16_t x, uint16_t y) {
+    // 前の触れ方の「離れた」が届かなかったときのために、先に終える
+    zone_end(s);
+    s->zone_fresh = true;
+    // 右との接続が切れている間に処理される右の位置（切れる前に届いていたもの）では、始めない
+    s->zone = split_slot_lost(s) ? NULL : tp_zone_find(s->side, x, y);
+    const struct tp_mode *mode = s->zone != NULL ? s->zone->mode : NULL;
+    if (mode == NULL) {
+        return;
+    }
+    s->zone_on = true;
+    // 低速・スナップも、このトラックパッドだけ（モードのキーは、どのトラックパッドでも）
+    if (mode->cursor_slow) {
+        cursor_slow_hold_dev(s->dev, true);
+    }
+    if (mode->scroll_snap) {
+        scroll_snap_gate_hold_dev(s->dev, true);
+    }
+    if (mode->keys == NULL) {
+        return;
+    }
+    if (held_len >= MAX_HELD_MODES) {
+        dropped++;
+        return;
+    }
+    struct held_mode *hm = &held[held_len++];
+    *hm = (struct held_mode){
+        .mode = mode->keys,
+        .only_dev = s->dev,
+        // Default のレイヤーで押したものとして渡す（解除されないので、レイヤーの解除では終わらない）
+        .layer = zmk_keymap_layer_default(),
+        .position = ZONE_POSITION(s->side),
+        .seq = ++press_seq,
+        .layer_state = zmk_keymap_layer_state(),
+    };
+    if (mode->keys->kind == TP_KEYS_KIND_MOTION) {
+        for (uint8_t side = 0; side < TP_KEYS_SIDES; side++) {
+            hm->convert_cursor[side] = any_converted(hm, side, TP_KEYS_CURSOR_FIRST);
+            hm->convert_scroll[side] = any_converted(hm, side, TP_KEYS_SCROLL_FIRST);
+        }
+    }
+    s->zone_seq = hm->seq;
+    gen++;
+    // このトラックパッドを前のモード（押したままのモードのキー）で動かした分で、まだ送っていないものは捨てる
+    // （区画のモードが働いている間に、前のモードの矢印などが送られ続けないように。モードのキーを押したときと同じ。
+    // 前のモードは押されたままなので、送る側の「押している間だけ送る」では止まらない）。
+    // もう一方のトラックパッドは前のモードのままなので、その分は残す
+    drop_queued_motion(s->dev);
+    // このトラックパッドで描きかけの一筆書きは捨てる（区画のモードが働くので）
+    if (s->stroke.mode != NULL) {
+        reset_stroke(s);
+    }
+}
+
+/* 打鍵中の誤タッチとして捨てる触れ方か */
+static bool touch_rejected(const struct slot *s) {
+    if (TYPING_IGNORE_MS == 0) {
+        return false;
+    }
+    // 触れ方が分からないトラックパッドでは、入力ごとに決める
+    return s->touch_known ? s->rejected : typing_recent();
+}
+
+/* 動きを、打鍵中の誤タッチとして捨てるか。捨てている触れ方の後、離れている間の動きが途切れたら、「触れた」が届かなかった
+ * 新しい触れ方とみなす（handle_rel と同じ見分け方。その触れ方を捨て続けないように） */
+static bool reject_rel(struct slot *s) {
+    if (TYPING_IGNORE_MS == 0) {
+        return false;
+    }
+    if (s->rejected && s->touch_known && !s->touching) {
+        const uint32_t now = k_uptime_get_32();
+        if (now - s->last_coast_ms > COAST_GAP_MS || now - s->released_ms > COAST_MAX_MS) {
+            s->touch_known = false;
+            s->rejected = false;
+            s->converted_cursor = false;
+            s->converted_scroll = false;
+        } else {
+            s->last_coast_ms = now;
+        }
+    }
+    return touch_rejected(s);
+}
+
 static bool handle_key(struct slot *s, const struct input_event *event, bool *queued) {
     if (event->code == INPUT_BTN_TOUCH) {
         if (event->value != 0 && split_slot_lost(s)) {
             // 切れる前に届いていて、後から処理される右の「触れた」: 離れたとみなしたままにする（後に続く動きを、
             // 指の動きとしてキーに変えないように）
             return true;
+        }
+        if (event->value != 0) {
+            // 位置が届かなかった触れ方（または、区画を使わないビルド）: 区画なし
+            if (!s->zone_fresh) {
+                zone_end(s);
+                s->zone = NULL;
+            }
+            s->zone_fresh = false;
+            // Y が届かなかった X を、次の触れ方に持ち越さない
+            s->pos_x_valid = false;
+            // 打鍵中の誤タッチ: 触れ方の始まりで決める（位置が先に届いていれば、そこで決めてある）
+            if (!s->reject_fresh) {
+                s->rejected = typing_recent();
+            }
+            s->reject_fresh = false;
         }
         s->touch_known = true;
         s->touching = event->value != 0;
@@ -754,6 +948,9 @@ static bool handle_key(struct slot *s, const struct input_event *event, bool *qu
         } else {
             s->last_coast_ms = k_uptime_get_32();
             s->released_ms = s->last_coast_ms;
+            // 区画のモードは、指を離したら終わる（モードのキーを離したのと同じ。区画そのものは、後から届く
+            // タップ・ジェスチャーのために覚えておく）。描いていた一筆書きは、すぐ下で決める
+            zone_end(s);
             *queued |= finish_stroke(s);
         }
         // リスナーは INPUT_BTN_TOUCH を使わない（同期つきなので、通すと空のマウスのレポートを毎回送る）。
@@ -766,7 +963,31 @@ static bool handle_key(struct slot *s, const struct input_event *event, bool *qu
     const uint8_t bit = BIT(event->code - INPUT_BTN_0);
     if (event->value) {
         // 押すたびに決め直す（前に捨てた押下の「離した」が届かなかったときに、後の「離した」を捨てないように）
-        WRITE_BIT(s->buttons_dropped, event->code - INPUT_BTN_0, active_mode() != NULL);
+        // 決める順番: 打鍵中の誤タッチ（捨てる）→ 区画のタップ・ジェスチャー（代わりのキー）→ キーを送るモード（捨てる）。
+        // 区画のキーは、モードより先に見る（区画に mode と bindings の両方を書いたとき、区画のモードが働いている間や、
+        // モードのキーを押している間でも、その区画のタップ・ジェスチャーのキーを出す）
+        bool drop_button = touch_rejected(s);
+        if (!drop_button && s->zone != NULL && s->zone->gestures != NULL &&
+            !is_trans(&s->zone->gestures[event->code - INPUT_BTN_0])) {
+            // 代わりのキーを押してすぐ離す（ボタンは捨てる）
+            if (queue_len < QUEUE_LEN) {
+                queue[queue_len++] = (struct action){
+                    .binding = &s->zone->gestures[event->code - INPUT_BTN_0],
+                    .layer = zmk_keymap_layer_default(),
+                    .position = ZONE_POSITION(s->side),
+                    .tap_ms = ZONE_TAP_MS,
+                    .pointer = true,
+                };
+                *queued = true;
+            } else {
+                dropped++;
+            }
+            drop_button = true;
+        }
+        if (!drop_button) {
+            drop_button = active_mode(s->dev) != NULL;
+        }
+        WRITE_BIT(s->buttons_dropped, event->code - INPUT_BTN_0, drop_button);
         return (s->buttons_dropped & bit) != 0;
     }
     if (s->buttons_dropped & bit) {
@@ -779,7 +1000,10 @@ static bool handle_key(struct slot *s, const struct input_event *event, bool *qu
 static int tp_keys_handle_event(const struct device *dev, struct input_event *event,
                                 uint32_t param1, uint32_t param2,
                                 struct zmk_input_processor_state *state) {
-    if (event->type != INPUT_EV_KEY && event->type != INPUT_EV_REL) {
+    // 触れ始めの位置（X、続けて Y）。ほかの INPUT_EV_ABS は、このトラックパッドからは届かない
+    const bool is_position = event->type == INPUT_EV_ABS &&
+                             (event->code == INPUT_ABS_X || event->code == INPUT_ABS_Y);
+    if (event->type != INPUT_EV_KEY && event->type != INPUT_EV_REL && !is_position) {
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
@@ -787,7 +1011,25 @@ static int tp_keys_handle_event(const struct device *dev, struct input_event *ev
     bool queued = false;
     k_spinlock_key_t key = k_spin_lock(&lock);
     struct slot *s = find_slot(event->dev);
-    if (s != NULL && event->type == INPUT_EV_KEY) {
+    if (is_position) {
+        // 見たあと常に止める。X は覚えておき、Y が届いたら位置が決まる（X のない Y は、位置なしとして捨てる）
+        if (s != NULL && event->code == INPUT_ABS_X) {
+            s->pos_x = (uint16_t)CLAMP(event->value, 0, 1000);
+            s->pos_x_valid = true;
+        } else if (s != NULL && s->pos_x_valid) {
+            s->pos_x_valid = false;
+            s->rejected = typing_recent();
+            s->reject_fresh = true;
+            if (s->rejected) {
+                // 打鍵中の誤タッチ: 区画も始めない
+                zone_end(s);
+                s->zone = NULL;
+            } else {
+                zone_begin(s, s->pos_x, (uint16_t)CLAMP(event->value, 0, 1000));
+            }
+        }
+        drop = true;
+    } else if (s != NULL && event->type == INPUT_EV_KEY) {
         drop = handle_key(s, event, &queued);
     } else if (s != NULL) {
         // 組の続き（X の後の Y、横ホイールの後の縦ホイール）でなければ、前の組の続きが届かなかった。新しい組として扱う
@@ -803,7 +1045,7 @@ static int tp_keys_handle_event(const struct device *dev, struct input_event *ev
         if (s->in_frame && !s->frame_dropped) {
             drop = false;
         } else {
-            drop = handle_rel(s, event, &queued) || s->in_frame;
+            drop = reject_rel(s) || handle_rel(s, event, &queued) || s->in_frame;
         }
         s->frame_dropped = drop;
         s->in_frame = !event->sync;
@@ -851,6 +1093,12 @@ static void tp_keys_split_disconnected(struct bt_conn *conn, uint8_t reason) {
         }
         reset_stroke(s);
         reset_motion(s);
+        zone_end(s);
+        s->zone = NULL;
+        s->zone_fresh = false;
+        s->pos_x_valid = false;
+        s->rejected = false;
+        s->reject_fresh = false;
         s->touch_known = true;
         s->touching = false;
         s->last_coast_ms = now;

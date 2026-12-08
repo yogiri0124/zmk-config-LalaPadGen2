@@ -67,6 +67,46 @@ struct tp_keys_mode {
     uint16_t tap_ms;
 };
 
+/* モード（zmk,tp-modes の子ノード 1 つ。behavior_tp.c が作る） */
+struct tp_mode {
+    bool cursor_slow;
+    bool scroll_snap;
+    /* トラックパッドの動きをキーに変える（変えないモードは NULL） */
+    const struct tp_keys_mode *keys;
+};
+
+/* 番号 index のモード（なければ NULL。behavior_tp.c） */
+const struct tp_mode *tp_mode_get(uint32_t index);
+
+/* タップ・ジェスチャー（ドライバの INPUT_BTN_0〜7）の数。区画の bindings の並びも、この順:
+ * タップ、2 本指タップ、3 本指タップ、3 本指を右へ・左へ・上へ・下へ、ピンチ */
+#define TP_KEYS_GESTURES 8
+
+/* 区画（zmk,tp-zones の子ノード 1 つ。tp_zones.c が作る）。触れ始めた位置がこの中なら、その触れ方の間だけ mode の
+ * モードにし、その触れ方のタップ・ジェスチャーを gestures のキーに変える */
+struct tp_keys_zone {
+    /* 範囲（千分率。両端を含む） */
+    uint16_t x_min, x_max, y_min, y_max;
+    /* 使うトラックパッド（BIT(TP_KEYS_SIDE_LEFT)・BIT(TP_KEYS_SIDE_RIGHT)） */
+    uint8_t sides;
+    /* 使うレイヤーの ID（num_layers が 0 なら、いつでも） */
+    const uint8_t *layers;
+    size_t num_layers;
+    /* モード（なければ NULL） */
+    const struct tp_mode *mode;
+    /* タップ・ジェスチャーの代わりに出すもの（TP_KEYS_GESTURES 個。&trans はそのまま。なければ NULL） */
+    const struct zmk_behavior_binding *gestures;
+};
+
+#if IS_ENABLED(CONFIG_ZMK_TP_ZONES)
+/* side のトラックパッドの (x, y)（千分率）で触れ始めたときの区画（なければ NULL。入力スレッドから呼ぶ） */
+const struct tp_keys_zone *tp_zone_find(uint8_t side, uint16_t x, uint16_t y);
+#else
+static inline const struct tp_keys_zone *tp_zone_find(uint8_t side, uint16_t x, uint16_t y) {
+    return NULL;
+}
+#endif
+
 #if IS_ENABLED(CONFIG_ZMK_TP_KEYS)
 /* モードのキーを押した／離した（システムワークキューから呼ぶ）。最後に押したキーのモードが有効になる。
  * 離すときは、押したときと同じ mode とキー位置で呼ぶ */

@@ -1,0 +1,43 @@
+# トラックパッドの区画の一覧。keymap のルートに 1 つだけ置く。子ノード 1 つが区画 1 つ。
+# 指が触れ始めた位置が区画の中なら、その触れ方（指を離すまで）の間だけ、トラックパッドの働きを変える:
+#   mode = <TP_DIAL>;          その間、トラックパッドのモード（zmk,tp-modes の番号）にする（&tp のキーを押しているのと同じ）
+#   bindings = <8 つ>;         その触れ方のタップ・ジェスチャーの代わりに出すキー（&trans は、ふつうのタップ・ジェスチャーのまま）
+# 範囲は、トラックパッドの幅・高さに対する百分率で書く（x = <左 右>; y = <上 下>;。書かなければ 0〜100）。
+# 当てはまる区画がいくつもあるときは、先に書いたものを使う。
+# 位置は、ドライバが触れ始めに 1 回だけ送る（CONFIG_INPUT_IQS9151_REPORT_TOUCH_POSITION）。届かなかった触れ方は、
+# 区画なし（ふつうの働き）になる。
+
+description: Trackpad zones (the position where a touch starts selects a trackpad mode and gesture bindings)
+
+compatible: "zmk,tp-zones"
+
+child-binding:
+  description: 区画 1 つ
+  properties:
+    x:
+      type: array
+      default: [0, 100]
+      description: 横の範囲（百分率。小さいほう、大きいほうの 2 つ。両端を含む）
+    y:
+      type: array
+      default: [0, 100]
+      description: 縦の範囲（百分率。小さいほう、大きいほうの 2 つ。両端を含む）
+    pad:
+      type: string
+      default: "both"
+      enum:
+        - "both"
+        - "left"
+        - "right"
+      description: 使うトラックパッド（右は、分割の通信で届くもの）
+    layers:
+      type: array
+      description: このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも）
+    mode:
+      type: int
+      description: 触れている間のモード（zmk,tp-modes の番号。keymap の TP_…）
+    bindings:
+      type: phandle-array
+      description: >
+        その触れ方のタップ・ジェスチャーの代わりに出すキー（8 つ: タップ、2 本指タップ、3 本指タップ、
+        3 本指を右へ・左へ・上へ・下へ、ピンチ）。押してすぐ離す。&trans のところは、ふつうのタップ・ジェスチャーのまま

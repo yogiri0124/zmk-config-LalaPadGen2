@@ -24,8 +24,6 @@ struct behavior_kana_mode_config {
     zmk_keymap_layer_id_t layer;
     const zmk_keymap_layer_id_t *sub_layers;
     size_t sub_layers_len;
-    uint32_t tap_ms;
-    uint32_t wait_ms;
 };
 
 // behavior のノードがないとき（入力処理など、同じモジュールのほかの部分だけを使うとき）に未使用の警告を出さない
@@ -38,11 +36,10 @@ static int on_kana_mode_binding_pressed(struct zmk_behavior_binding *binding,
 
     switch (binding->param1) {
     case KANA_SW_ON:
-        kana_mode_on(&event, cfg->layer, cfg->tap_ms, cfg->wait_ms);
+        kana_mode_on(&event, cfg->layer);
         break;
     case KANA_SW_OFF:
-        kana_mode_off(&event, cfg->layer, cfg->sub_layers, cfg->sub_layers_len, cfg->tap_ms,
-                      cfg->wait_ms);
+        kana_mode_off(&event, cfg->layer, cfg->sub_layers, cfg->sub_layers_len);
         break;
     default:
         LOG_WRN("Unknown kana mode command %u", binding->param1);
@@ -68,8 +65,6 @@ static const struct behavior_driver_api behavior_kana_mode_driver_api = {
                  "kana_sw: sub-layers is out of range");
 
 #define KANA_MODE_INST(n)                                                                          \
-    KANA_CHECK_MS(n, tap_ms, 10000)                                                                \
-    KANA_CHECK_MS(n, wait_ms, 10000)                                                               \
     BUILD_ASSERT(DT_INST_PROP(n, layer) >= 0 && DT_INST_PROP(n, layer) < ZMK_KEYMAP_LAYERS_LEN,    \
                  "kana_sw: layer is out of range");                                                \
     DT_INST_FOREACH_PROP_ELEM(n, sub_layers, KANA_MODE_CHECK_SUB_LAYER)                            \
@@ -81,8 +76,6 @@ static const struct behavior_driver_api behavior_kana_mode_driver_api = {
         .sub_layers = COND_CODE_0(DT_INST_PROP_LEN(n, sub_layers), (NULL),                         \
                                   (behavior_kana_mode_sub_layers_##n)),                            \
         .sub_layers_len = DT_INST_PROP_LEN(n, sub_layers),                                         \
-        .tap_ms = DT_INST_PROP(n, tap_ms),                                                         \
-        .wait_ms = DT_INST_PROP(n, wait_ms),                                                       \
     };                                                                                             \
     BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, &behavior_kana_mode_config_##n, POST_KERNEL,      \
                             CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_kana_mode_driver_api);

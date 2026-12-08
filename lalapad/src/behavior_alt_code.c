@@ -39,8 +39,10 @@
  *   （自分の Alt は隠せず、押している Alt・Win は上のとおり送らずに捨てる）。
  *   続けて押した Alt コードを続けて送るときは、間で戻さずに隠したままにする（間で戻すと、押したままの
  *   Shift・Ctrl が一瞬 PC に届くため）。間に通す預かった入力があるときだけ、戻してから通す。
- *   制約: 送っている間に届いて預かった &kana_key の打鍵は、送り終えてから通すので、その時点では
- *   かなの修飾キーを隠す処理が終わっていて、押したままの修飾キーがかかることがある。
+ *   預かった入力は、預かったときにその入力にかかっていた隠す設定（かな・記号の打鍵の列、&morph の分。
+ *   mod_mask_input）を覚えておき、通すときに、その設定だけを当てる（mod_mask_override。隠す設定も、入力と同じ
+ *   順番で当てる）。送っている間に届いたかなの打鍵や、Shift で出すキーが変わる &morph のキーには、通す時点で
+ *   押したままの Shift・Ctrl がかからず、隠していなかった入力には、後から押した &morph の設定がかからない。
  * - 送信中に押された分は待ち行列に入れ、前の送信が終わってから順に送る。
  * - 送信中にほかから届いたキー入力（通常のキー、&kana_key やマクロの送信など）は、いったん預かり
  *   （ZMK の zmk_keycode_state_changed を capture する）、送り終えてから届いた順のまま通す。
@@ -57,10 +59,11 @@
  *   - 待ち行列（MAX_CAPTURED 件）があふれたら、その分は預からずにそのまま通す（1回の送信の間に
  *     これほどの入力は届かないので、あふれたときの順番の崩れには備えない）。
  *   - 制約: 送信中（数十〜数百 ms）に押したキーの behavior は、押した時点の PC 側の状態（押されている
- *     修飾キーなど）を見る。預かった入力はまだ反映されていないので、mod-morph や &kt のように押した
+ *     修飾キーなど）を見る。預かった入力はまだ反映されていないので、ZMK の mod-morph や &kt のように押した
  *     時点の修飾キーの状態で動きを変える behavior は、送信中に押すと違う動きになることがある
  *     （このキーマップでは使っていない。自作の固定の behavior（zmk,behavior-latch）は
- *     自分で状態を持つので影響を受けない）。
+ *     自分で状態を持つので影響を受けない）。自作の &morph・&ctx の履歴・文字を送る behavior の履歴は、
+ *     預かった入力を通し終えたときの修飾キーの状態（alt_code_explicit_mods）を見るので、影響を受けない。
  *   - 自分で送るキーは、ZMK の hold-tap・sticky key と自作モジュールのキー入力の listener に届かない（hold-tap の
  *     quick-tap の判定や、auto mouse の「直前のキー入力」には数えられない。auto mouse は、送信中かを
  *     alt_code_is_sending で見る）。
@@ -97,6 +100,8 @@
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/hid.h>
 
+#include <dt-bindings/zmk/hid_usage.h>
+#include <dt-bindings/zmk/hid_usage_pages.h>
 #include <dt-bindings/zmk/keys.h>
 
 #include <dt-bindings/lalapad/alt.h>
@@ -106,8 +111,11 @@
 #endif
 
 /* KANA_CHECK_MS は、かな入力のモジュールがないビルドでも使う（関数はかな入力のモジュールがあるときだけ呼ぶ） */
+#include "context.h"
 #include "kana_output.h"
+#include "kanji_chord.h"
 #include "alt_code.h"
+#include "mod_mask.h"
 #include "word_layer.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -118,7 +126,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 /* 1つの値の最大桁数（uint32_t の10進数） */
 #define MAX_DIGITS 10
 /* 1回の送信で送る操作（押す／離す）の上限。設定がこれに収まるかはビルド時に確かめる */
-#define MAX_STEPS 64
+#define MAX_STEPS 128
 /* 1つの値で送る操作の最大数（Alt の押す・離すと、最大 MAX_DIGITS 桁のタップ） */
 #define MAX_STEPS_PER_CODE (2 + 2 * MAX_DIGITS)
 /* IME オフ・オンと Num Lock の前後のタップで送る操作の最大数 */
@@ -128,8 +136,8 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 /* Num Lock を切り替えてから、PC の報告より自分の記録を優先する時間 */
 #define ASSUME_MS 3000
 
-/* 1 回に送る文字の数の上限（引数の数） */
-#define MAX_CODES 2
+/* 1 回に送る文字の数の上限（キーの引数は 2 つ。文の表（behavior_text.c）は、この数までまとめて渡す） */
+#define MAX_CODES ALT_CODE_SEND_MAX
 
 struct behavior_alt_code_config {
     uint32_t tap_ms;
@@ -173,6 +181,8 @@ static bool capturing;
 /* 預かったイベント（ZMK のイベントは送り手のスタックにあるので、中身を写して持つ）。
  * 先頭 captured_head から captured_count 個の輪状の待ち行列。先頭は、通し終えるまで取り除かない */
 static struct zmk_keycode_state_changed_event captured[MAX_CAPTURED];
+/* 預かったときに、その入力にかかっていた隠す設定（mod_mask_input。captured と同じ位置）。通すときに、これだけを当てる */
+static uint8_t captured_mask[MAX_CAPTURED];
 static size_t captured_head;
 static size_t captured_count;
 /* これまでに預かった入力の通し番号（次に預かる入力の番号）。先頭の番号は captured_pushed - captured_count */
@@ -327,6 +337,43 @@ bool alt_code_is_own_event(const struct zmk_keycode_state_changed *ev) { return 
 
 bool alt_code_is_sending(void) { return busy; }
 
+/* 修飾キーそのもののキー入力なら、その番号（0〜7。左 Ctrl から右 Win）。そうでなければ -1 */
+static int explicit_mod_index(const struct zmk_keycode_state_changed *ev) {
+    if (ev->usage_page != HID_USAGE_KEY || ev->keycode < HID_USAGE_KEY_KEYBOARD_LEFTCONTROL ||
+        ev->keycode > HID_USAGE_KEY_KEYBOARD_RIGHT_GUI) {
+        return -1;
+    }
+    return ev->keycode - HID_USAGE_KEY_KEYBOARD_LEFTCONTROL;
+}
+
+uint8_t alt_code_explicit_mods(void) {
+    // ほかから届いた修飾キーの入力だけで数える: PC へ通した分（held）に、預かっている「押す」「離す」を足す。
+    // ZMK の状態（zmk_hid_get_explicit_mods）は使わない（自分が送っている Alt が入っていて、押していない Alt を
+    // 押していることにしてしまう。自分のキー入力は、held にも預かった入力にも入らない）
+    int16_t count[8] = {0};
+    k_spinlock_key_t key = k_spin_lock(&capture_lock);
+    for (size_t i = 0; i < ARRAY_SIZE(held); i++) {
+        if (held[i].count > 0 && held[i].usage_page == HID_USAGE_KEY &&
+            held[i].keycode >= HID_USAGE_KEY_KEYBOARD_LEFTCONTROL &&
+            held[i].keycode <= HID_USAGE_KEY_KEYBOARD_RIGHT_GUI) {
+            count[held[i].keycode - HID_USAGE_KEY_KEYBOARD_LEFTCONTROL] += held[i].count;
+        }
+    }
+    for (size_t i = 0; i < captured_count; i++) {
+        const int m = explicit_mod_index(&captured[(captured_head + i) % MAX_CAPTURED].data);
+        if (m >= 0) {
+            count[m] += captured[(captured_head + i) % MAX_CAPTURED].data.state ? 1 : -1;
+        }
+    }
+    k_spin_unlock(&capture_lock, key);
+
+    uint8_t mods = 0;
+    for (int m = 0; m < 8; m++) {
+        WRITE_BIT(mods, m, count[m] > 0);
+    }
+    return mods;
+}
+
 /* 預かっている入力があれば、「離す」もその後ろに並べる（alt_code.h） */
 static bool keep_release_order;
 
@@ -343,10 +390,12 @@ static void start_capturing(void) {
  * all = true: 全部通して、預かるのをやめる（送信がすべて終わったとき）。
  * all = false: 通し番号が mark より前の分だけ通す（次の送信の目印より前に届いた分）。預かるのは続ける。
  * 先頭を写してロックの外で通し、通し終えてから待ち行列から取り除いて held に数える。
- * その間に届いた入力は後ろに並ぶ */
+ * その間に届いた入力は後ろに並ぶ。
+ * どの入力も、預かったときの隠す設定だけを当てて通す（mod_mask_override。通し終えたら、使い手の設定に戻す） */
 static void release_captured(bool all, uint32_t mark) {
     while (true) {
         struct zmk_keycode_state_changed_event ev;
+        uint8_t mask;
         k_spinlock_key_t key = k_spin_lock(&capture_lock);
         const uint32_t head_seq = captured_pushed - captured_count;
         if (captured_count == 0 || (!all && (int32_t)(head_seq - mark) >= 0)) {
@@ -355,11 +404,15 @@ static void release_captured(bool all, uint32_t mark) {
                 captured_head = 0;
             }
             k_spin_unlock(&capture_lock, key);
+            mod_mask_override(false, 0);
             return;
         }
         ev = captured[captured_head];
+        mask = captured_mask[captured_head];
         k_spin_unlock(&capture_lock, key);
 
+        // 預かったときの設定だけを当てる（変わるときは、その場で PC に知らせる。変わらなければ何も送らない）
+        mod_mask_override(true, mask);
         // 預かったところ（このモジュールの listener）の次から、残りの listener に通す
         ZMK_EVENT_RELEASE(ev);
 
@@ -407,17 +460,8 @@ static bool current_num_lock(struct zmk_endpoint_instance endpoint) {
 /* 送っている間、押している Shift・Ctrl を PC へ送るレポートから隠す（on = false で戻す。
  * 隠している状態のまま、もう一度 on = true で呼んでも PC へは何も送らない） */
 static void mask_mods(bool on) {
-    const uint8_t mods = on ? KANA_MASKED_MODS : 0;
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
-    // かなの打鍵の列も同じ仕組みで隠すので、両方の設定をまとめる kana_output.c に任せる
-    kana_output_mask_mods(KANA_MASK_ALT_CODE, mods);
-#else
-    const int changed = on ? zmk_hid_masked_modifiers_set(mods) : zmk_hid_masked_modifiers_clear();
-    if (changed > 0) {
-        // 隠すのをやめたとき、押したままの修飾キーを PC 側でも押したままに戻す
-        zmk_endpoints_send_report(HID_USAGE_KEY);
-    }
-#endif
+    // かなの打鍵の列・&morph も同じ仕組みで隠すので、設定をまとめる mod_mask.c に任せる
+    mod_mask_set(MOD_MASK_ALT_CODE, on ? KANA_MASKED_MODS : 0);
 }
 
 static void add_step(uint32_t keycode, bool press) {
@@ -634,6 +678,8 @@ static int alt_code_keycode_listener(const zmk_event_t *eh) {
         // 「押す」と、それ以外の「離す」: 届いた順に後ろに並べる
         const size_t tail = (captured_head + captured_count) % MAX_CAPTURED;
         captured[tail] = copy_raised_zmk_keycode_state_changed(ev);
+        // 通すときに当てる分: この入力を出した側（かな・記号の打鍵の列、&morph）が、いま隠している分
+        captured_mask[tail] = mod_mask_input();
         captured_count++;
         captured_pushed++;
         ret = ZMK_EV_EVENT_CAPTURED;
@@ -654,46 +700,49 @@ static int alt_code_keycode_listener(const zmk_event_t *eh) {
 ZMK_LISTENER(behavior_alt_code_keys, alt_code_keycode_listener);
 ZMK_SUBSCRIPTION(behavior_alt_code_keys, zmk_keycode_state_changed);
 
-static int on_alt_code_binding_pressed(struct zmk_behavior_binding *binding,
-                                       struct zmk_behavior_binding_event event) {
-    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
-    const struct behavior_alt_code_config *cfg = dev->config;
-
+/* 文字コードの並び codes（1〜MAX_CODES 個。0 は書けない）を送る分として、待ち行列に並べる（キーを押したときと、
+ * 文の表（alt_code_send）から使う）。戻り値: 0 = 並べた / 負の値 = 並べていない（何も送らない） */
+static int enqueue_press(const struct behavior_alt_code_config *cfg,
+                         const struct zmk_behavior_binding_event *event, const uint32_t *codes,
+                         size_t codes_len, uint8_t cursor_left) {
 #if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
     if (kana_mode_exiting()) {
         // かな配列モードの解除処理中（IME オフの後に Alt コードや IME オンが送られないよう捨てる）
         LOG_DBG("Kana mode exiting, dropped alt code press");
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -EPERM;
     }
 #endif
-
-    // 1 つ目の引数は、下 16 ビットが文字コード、その上が ← を送る回数（ALT_BACK・ALT_PAIR）
-    const uint32_t first = binding->param1 & ALT_CODE_MASK;
-    if (first == 0) {
+    if (codes_len == 0 || codes_len > MAX_CODES) {
         LOG_WRN("Alt code: no character code");
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -EINVAL;
     }
     if (pending_count >= MAX_PENDING) {
         LOG_WRN("Too many pending alt code presses, ignoring");
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -ENOSPC;
     }
-    pending[pending_count++] = (struct pending_press){
+#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
+    // 同時押しの判定で預かっているかなを、先に決めて送る（その履歴を、下で空にした後に入れないように）
+    kanji_chord_flush();
+#endif
+    // Alt コードで送る文字は、直前の文字の履歴（&ctx）に入れられないので、履歴を空にする
+    context_reset();
+    struct pending_press *press = &pending[pending_count++];
+    *press = (struct pending_press){
         .cfg = cfg,
-        // 2 文字目が 0 なら、1 文字だけ送る
-        .codes = {first, binding->param2 & ALT_CODE_MASK},
-        .codes_len = (binding->param2 & ALT_CODE_MASK) != 0 ? 2 : 1,
-        .cursor_left = (binding->param1 >> ALT_BACK_SHIFT) & ALT_BACK_MASK,
+        .codes_len = codes_len,
+        .cursor_left = cursor_left,
         .endpoint = zmk_endpoints_selected(),
     };
+    memcpy(press->codes, codes, codes_len * sizeof(codes[0]));
 #if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
     // behavior queue の末尾に目印を並べる。それより前の送信（かななど）が終わったら alt_code_on_marker が
     // 呼ばれる（キューの処理が待ち時間で止まっていなければ、この中ですぐ呼ばれる）。並べられなければ、この押下は
     // 取り消す（並べられないのは満杯か「離す」の再試行中で、目印は処理されていないので、この分は待ち行列の末尾に
     // 残っている）。alt_code_on_marker は初期化のときに登録してある
-    if (kana_output_add_marker(&event) < 0) {
+    if (kana_output_add_marker(event) < 0) {
         pending_count--;
         LOG_WRN("Behavior queue busy/full, dropped alt code press");
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -ENOSPC;
     }
 #else
     // かな入力のモジュールがない: 待つ送信もないので、すぐに送り始めてよい
@@ -703,6 +752,29 @@ static int on_alt_code_binding_pressed(struct zmk_behavior_binding *binding,
     // 戻す）。押下を受け付けて並べられたときだけ（受け付けなかった押下では、レイヤーをそのままにする。
     // 並べた後に、Alt・Win が押されていたり接続先が変わったりして送らずに捨てた場合は、もう終えている）
     word_layer_finish_all();
+    return 0;
+}
+
+int alt_code_send(const struct device *dev, const struct zmk_behavior_binding_event *event,
+                  const uint32_t *codes, size_t codes_len, uint8_t cursor_left) {
+    return enqueue_press(dev->config, event, codes, codes_len, cursor_left);
+}
+
+bool alt_code_is_idle(void) { return !busy && pending_count == 0; }
+
+static int on_alt_code_binding_pressed(struct zmk_behavior_binding *binding,
+                                       struct zmk_behavior_binding_event event) {
+    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
+
+    // 1 つ目の引数は、下 16 ビットが文字コード、その上が ← を送る回数（ALT_BACK・ALT_PAIR）。
+    // 2 文字目が 0 なら、1 文字だけ送る
+    const uint32_t codes[] = {binding->param1 & ALT_CODE_MASK, binding->param2 & ALT_CODE_MASK};
+    if (codes[0] == 0) {
+        LOG_WRN("Alt code: no character code");
+        return ZMK_BEHAVIOR_OPAQUE;
+    }
+    enqueue_press(dev->config, &event, codes, codes[1] != 0 ? 2 : 1,
+                  (binding->param1 >> ALT_BACK_SHIFT) & ALT_BACK_MASK);
     return ZMK_BEHAVIOR_OPAQUE;
 }
 

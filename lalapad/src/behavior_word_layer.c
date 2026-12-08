@@ -1,9 +1,35 @@
 /*
  * 打っている間だけ続くレイヤー（zmk,behavior-word-layer、引数 1 つ: レイヤー番号。Num Word に使う）。
  *
- * 押すとレイヤーを有効にし、continue-list のキー（と ignore-* で指定した種類のキー）を押している間は続ける。
- * それ以外のキー（キーコード）の「押す」が届いたら、レイヤーを解除する。有効な間にもう一度押すと解除する。
- * urob/zmk-auto-layer（MIT。ZMK Contributors）の auto-layer と同じ動きに、次を足したもの:
+ * 押すとレイヤーを有効にし、「続けるキー」を押している間は続け、それ以外のキーを押したら解除する。
+ * 有効な間にもう一度押すと解除する。「続けるキー」の決め方は 2 つあり、定義に書いたほうを使う:
+ * - キーの位置（continue-positions。基礎）: 並べた位置のキーは、何が割り当ててあっても続ける。レイヤーの割り当てを
+ *   変えても、続く範囲は変わらない。キーコードを出さないキー（クリック・かな・マクロ・レイヤーのキー）にも効く。
+ * - キーコード（continue-list と ignore-*。別枠）: 出たキーコードが当てはまれば続ける。位置のないもの
+ *   （コンボで出すキーなど）にも効く。
+ * 定義に書いたものと、キーを押したときの動き:
+ * - 位置だけ: 並べていない位置のキーの「押す」を、キーマップが処理し終えたところで解除する。そのキーは、
+ *   このレイヤーのキーとして出て（このレイヤーで透過のキーなら、下のレイヤーのキー）、次のキーからは、戻った先の
+ *   レイヤーのキーになる（そのキーの「離す」は、ZMK が押したときのレイヤーの割り当てで処理する）。
+ *   見るのは、キーマップに届いた順（押した順ではない）: コンボや hold-tap が預かったキーは、預かりが解けて
+ *   キーマップに届いたときに数える。このため、キーマップの listener より後ろに置いた listener
+ *   （word_layer_tail.c）から知らせてもらう（word_layer_position_resolved）。前に置いた listener で見ると、
+ *   預けられたキーがまだ出ていないうちに解除して、そのキーが下のレイヤーのキーになる。
+ *   キーマップに届かないキー（成立したコンボのキー、リーダーキーが預かっている間のキー）は数えない。
+ *   キーコードは見ない。
+ * - キーコードだけ: 当てはまらないキーコードの「押す」が届いたら解除する（そのキーは、このレイヤーのキーとして
+ *   出た後。urob/zmk-auto-layer（MIT。ZMK Contributors）の auto-layer と同じ）。
+ * - 両方: 並べた位置のキーは続ける（そのキーが出すキーコードでは解除しない）。並べていない位置のキーは、
+ *   このレイヤーのキーとして出て、出たキーコードで決める。キーコードがどのキーから出たかは、キーコードの時刻で
+ *   引く（key_origin.c。押したキー位置の時刻が、そのキーの出すキーコードに渡る。コンボ・hold-tap が預かったキーも、
+ *   長押しで後から出る修飾キーも、押したキーの位置になる）。同じ時刻に押されたキーが 2 つ以上あるときは、全部が
+ *   並べた位置なら続ける。位置が引けないキーコード（マクロなど、後から自分の時刻で送るもの）は、キーコードで決める。
+ *   成立したコンボのキーコードは、最初に押したコンボのキーの位置のものになる。
+ * 位置で見るのは、キーマップのキー（位置 0〜ZMK_KEYMAP_LEN-1。トラックパッドのクリック・ジェスチャーの位置を含む）の
+ * 「押す」。このレイヤーを始めたキーの位置は、どちらにも数えない（もう一度押したときの解除や、長押しの引き継ぎは、
+ * そのキーの behavior が行う。同じレイヤーの Num Word のキーをほかの位置にも置くなら、その位置も並べる）。
+ *
+ * auto-layer と同じ動きに、次を足したもの:
  * - ほかの操作（&mo のキーを離した、&to など）でそのレイヤーが解除されたら、こちらも終わる
  *   （終わったことを知らないまま、次に押したときに「解除」として扱わないように）。
  * - exit-layers のレイヤーが有効になったら終える（Num Word の間に記号レイヤーを押したとき、数字レイヤーと
@@ -38,10 +64,12 @@
 #include <zmk/hid.h>
 #include <zmk/keys.h>
 #include <zmk/keymap.h>
+#include <zmk/matrix.h>
 
 #include <dt-bindings/zmk/modifiers.h>
 
 #include "alt_code.h"
+#include "key_origin.h"
 #include "layer_lock.h"
 #include "word_layer.h"
 
@@ -59,6 +87,11 @@ struct word_layer_key {
 };
 
 struct behavior_word_layer_config {
+    /* 続けるキーの位置（なければ、位置では見ない） */
+    const uint8_t *continue_positions;
+    size_t num_continue_positions;
+    /* キーコードの条件（continue-list か ignore-*）を書いてあるか */
+    bool by_keycode;
     const struct word_layer_key *continue_keys;
     size_t num_continue_keys;
     bool ignore_alphas;
@@ -73,6 +106,8 @@ struct active_word_layer {
     bool active;
     zmk_keymap_layer_id_t layer;
     const struct behavior_word_layer_config *config;
+    /* 始めたキーの位置（位置では数えない） */
+    uint32_t position;
 };
 
 static struct active_word_layer actives[MAX_ACTIVE];
@@ -138,6 +173,7 @@ static int on_word_layer_binding_pressed(struct zmk_behavior_binding *binding,
                 .active = true,
                 .layer = layer,
                 .config = dev->config,
+                .position = event.position,
             };
             zmk_keymap_layer_activate(layer);
             return ZMK_BEHAVIOR_OPAQUE;
@@ -198,16 +234,75 @@ static bool should_continue(const struct behavior_word_layer_config *cfg,
     return false;
 }
 
+static bool position_listed(const struct behavior_word_layer_config *cfg, uint32_t position) {
+    for (size_t i = 0; i < cfg->num_continue_positions; i++) {
+        if (cfg->continue_positions[i] == position) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* 位置だけで見る定義か（位置を並べてあって、キーコードの条件がない） */
+static bool positions_only(const struct behavior_word_layer_config *cfg) {
+    return cfg->num_continue_positions > 0 && !cfg->by_keycode;
+}
+
+/* キーマップのキーの「押す」を、キーマップが処理し終えた（word_layer_tail.c から。キーマップに届いた順）:
+ * 位置だけで見る定義のレイヤーを、続けるか解除するか決める */
+void word_layer_position_resolved(uint32_t position) {
+    if (position >= ZMK_KEYMAP_LEN) {
+        return;
+    }
+    for (int i = 0; i < MAX_ACTIVE; i++) {
+        struct active_word_layer *w = &actives[i];
+        if (!w->active || !positions_only(w->config)) {
+            continue;
+        }
+        // 始めたキー: もう一度押したときの解除・長押しの引き継ぎは、そのキーの behavior が行う
+        if (position != w->position && !position_listed(w->config, position)) {
+            // このキーは、このレイヤーのキーとして処理された後。次のキーからは、戻った先のレイヤーのキーになる
+            finish(w);
+        }
+    }
+}
+
+/* このキーコードは、続ける位置のキー（か、始めたキー）から出たか（位置とキーコードの両方で見る定義で使う） */
+static bool keycode_from_continue_position(const struct active_word_layer *w,
+                                           const struct zmk_keycode_state_changed *kc) {
+    uint32_t positions[KEY_ORIGIN_MAX];
+    const size_t n = key_origin_positions(kc->timestamp, positions);
+    for (size_t i = 0; i < n; i++) {
+        if (positions[i] != w->position && !position_listed(w->config, positions[i])) {
+            return false;
+        }
+    }
+    return n > 0;
+}
+
+/* キーコードの「押す」が届いた: キーコードで見る定義のレイヤーを、続けるか解除するか決める */
+static void on_keycode_pressed(const struct zmk_keycode_state_changed *kc) {
+    for (int i = 0; i < MAX_ACTIVE; i++) {
+        struct active_word_layer *w = &actives[i];
+        if (!w->active) {
+            continue;
+        }
+        if (positions_only(w->config) ||
+            (w->config->num_continue_positions > 0 && keycode_from_continue_position(w, kc))) {
+            // 位置だけの定義はキーコードを見ない。両方の定義では、続ける位置のキーが出したキーコードでは解除しない
+            continue;
+        }
+        if (!should_continue(w->config, kc)) {
+            finish(w);
+        }
+    }
+}
+
 static int word_layer_listener(const zmk_event_t *eh) {
     const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
     if (kc != NULL) {
-        if (!kc->state || alt_code_is_own_event(kc)) {
-            return ZMK_EV_EVENT_BUBBLE;
-        }
-        for (int i = 0; i < MAX_ACTIVE; i++) {
-            if (actives[i].active && !should_continue(actives[i].config, kc)) {
-                finish(&actives[i]);
-            }
+        if (kc->state && !alt_code_is_own_event(kc)) {
+            on_keycode_pressed(kc);
         }
         return ZMK_EV_EVENT_BUBBLE;
     }
@@ -259,9 +354,22 @@ ZMK_SUBSCRIPTION(behavior_word_layer, zmk_layer_state_changed);
     &&(DT_INST_PROP_BY_IDX(n, exit_layers, i) >= 0 &&                                              \
        DT_INST_PROP_BY_IDX(n, exit_layers, i) < ZMK_KEYMAP_LAYERS_LEN)
 
+#define WORD_LAYER_POSITION_OK(i, n)                                                               \
+    &&(DT_INST_PROP_BY_IDX(n, continue_positions, i) >= 0 &&                                       \
+       DT_INST_PROP_BY_IDX(n, continue_positions, i) < ZMK_KEYMAP_LEN)
+
 #define WORD_LAYER_INST(n)                                                                         \
     BUILD_ASSERT(1 LISTIFY(DT_INST_PROP_LEN_OR(n, exit_layers, 0), WORD_LAYER_EXIT_OK, (), n),     \
                  "word-layer: exit-layers must be layer numbers in the keymap");                   \
+    BUILD_ASSERT(1 LISTIFY(DT_INST_PROP_LEN_OR(n, continue_positions, 0), WORD_LAYER_POSITION_OK,  \
+                           (), n),                                                                 \
+                 "word-layer: continue-positions must be key positions in the keymap");            \
+    BUILD_ASSERT(!(DT_INST_PROP(n, momentary) && DT_INST_NODE_HAS_PROP(n, continue_positions)),    \
+                 "word-layer: continue-positions is not used with momentary");                     \
+    COND_CODE_1(DT_INST_NODE_HAS_PROP(n, continue_positions),                                      \
+                (static const uint8_t word_layer_positions_##n[] =                                 \
+                     DT_INST_PROP(n, continue_positions);),                                        \
+                ())                                                                                \
     COND_CODE_1(DT_INST_NODE_HAS_PROP(n, continue_list),                                           \
                 (static const struct word_layer_key word_layer_keys_##n[] = {LISTIFY(              \
                      DT_INST_PROP_LEN(n, continue_list), WORD_LAYER_KEY, (, ), n)};),              \
@@ -271,6 +379,11 @@ ZMK_SUBSCRIPTION(behavior_word_layer, zmk_layer_state_changed);
                      DT_INST_PROP(n, exit_layers);),                                               \
                 ())                                                                                \
     static const struct behavior_word_layer_config behavior_word_layer_config_##n = {              \
+        .continue_positions = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, continue_positions),            \
+                                          (word_layer_positions_##n), (NULL)),                     \
+        .num_continue_positions = DT_INST_PROP_LEN_OR(n, continue_positions, 0),                   \
+        .by_keycode = DT_INST_NODE_HAS_PROP(n, continue_list) || DT_INST_PROP(n, ignore_alphas) || \
+                      DT_INST_PROP(n, ignore_numbers) || DT_INST_PROP(n, ignore_modifiers),        \
         .continue_keys = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, continue_list),                      \
                                      (word_layer_keys_##n), (NULL)),                               \
         .num_continue_keys = DT_INST_PROP_LEN_OR(n, continue_list, 0),                             \

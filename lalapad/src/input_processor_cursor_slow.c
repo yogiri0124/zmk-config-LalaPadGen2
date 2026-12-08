@@ -16,21 +16,14 @@
 #include <drivers/input_processor.h>
 
 #include "cursor_slow.h"
+#include "tp_hold.h"
 
-/* 押している数（複数のキーで押していても正しく数える）。入力スレッドからも読むので atomic で持つ */
-static atomic_t hold_count;
+/* 押している数（全部のトラックパッドの分と、トラックパッドごとの分。tp_hold.h） */
+static struct tp_hold hold;
 
-void cursor_slow_hold(bool on) {
-    if (on) {
-        atomic_inc(&hold_count);
-        return;
-    }
-    // 押した分だけ戻す（0 より小さくはしない）
-    atomic_val_t count = atomic_get(&hold_count);
-    while (count > 0 && !atomic_cas(&hold_count, count, count - 1)) {
-        count = atomic_get(&hold_count);
-    }
-}
+void cursor_slow_hold(bool on) { tp_hold_set(&hold, NULL, on); }
+
+void cursor_slow_hold_dev(const struct device *dev, bool on) { tp_hold_set(&hold, dev, on); }
 
 static int cursor_slow_handle_event(const struct device *dev, struct input_event *event,
                                     uint32_t param1, uint32_t param2,
@@ -41,7 +34,7 @@ static int cursor_slow_handle_event(const struct device *dev, struct input_event
     }
 
     // 端数は int16_t で持つので、割る数はその範囲まで（それを超える設定は、遅くせずにそのまま通す）
-    if (atomic_get(&hold_count) <= 0 || param2 == 0 || param2 > INT16_MAX) {
+    if (!tp_hold_active(&hold, event->dev) || param2 == 0 || param2 > INT16_MAX) {
         // 低速でないときは何もしない（前回の端数は捨てる）
         if (state && state->remainder) {
             *state->remainder = 0;

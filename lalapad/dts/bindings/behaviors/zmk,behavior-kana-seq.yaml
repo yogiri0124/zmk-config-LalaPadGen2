@@ -2,7 +2,8 @@
 # dt-bindings/lalapad/seq.h の SQ(a, b, c)。使わないところは 0）: &seq SQ(LPAR, RPAR, LEFT) 0
 # 1 つ目の引数を SQ_IME(a, b, c) で書くと、かな配列モードでないとき、打鍵の前に IME オン (LANGUAGE_1) を毎回送る
 # （IME のローマ字テーブルを前提にした記号用）: &seq SQ_IME(Z, DOT, Z) SQ(DOT, 0, 0)
-# かな配列モード中は、SQ_IME でも SQ でも ime-resync-ms に従う（しばらく打っていなかったときだけ送る。0 なら送らない）。
+# かな配列モード中は、SQ_IME でも SQ でも、keymap のルートの zmk,kana-output のノードの ime-resync-ms に従う
+# （しばらく打っていなかったときだけ送る。0 なら送らない）。打鍵の時間も同じノードで決める。
 # 詰められるのは、キーボードのキーと、その左 Shift つき（LS(N1) など）。
 # ZMK 標準のマクロと違い、&kana_key と同じ送り方をする（かな配列モードの解除処理中は捨てる、
 # 送信キューが満杯なら残りを打ち切る、かなと同じキューに並ぶので追い越さない、送る間は押している Shift・Ctrl を隠す。Alt・Win は隠さない）。
@@ -15,20 +16,3 @@ description: Fixed key sequence sent through the kana output queue
 compatible: "zmk,behavior-kana-seq"
 
 include: two_param.yaml
-
-properties:
-  tap-ms:
-    type: int
-    default: 5
-    description: 1キーを押してから離すまでの時間 (ms)
-  wait-ms:
-    type: int
-    default: 5
-    description: キーを離してから次のキーを押すまでの時間 (ms)
-  ime-resync-ms:
-    type: int
-    default: 1000
-    description: >
-      かな配列モード中、かな・記号をこの時間 (ms) 以上打っていなかったら、打鍵の前に IME オン (LANGUAGE_1) を送る
-      （接続先の切り替えやトラックパッドのクリック・ジェスチャーの後の最初の1回も送る。
-      &kana_key の ime-resync-ms と同じ働き）。0 で無効（かな配列モード中は IME オンを送らない）
