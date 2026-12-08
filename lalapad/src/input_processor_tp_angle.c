@@ -20,8 +20,24 @@
  * - 組の途中の入力（同期なし。ドライバは X・Y の順に 1 組で送る）は、自分の軸の分を載せる。
  * - 組の最後の入力（同期つき）は、その組でまだ載せていない軸の分を載せる。1 つだけの組（慣性・スクロールは、
  *   動いた軸だけが届く）なら、たまった量が大きいほうの軸を載せる（入力の種類を、その軸のものに変える）。
- * 載せきれなかった分は、ためたまま次の入力で流すので、動かした量の合計は変わらない（遅れるのは、入力 1〜数個分）。
- * たまった分は、角度を決め直すときに捨てる。0 度のときは、何もせずに通す。
+ * 載せきれなかった分は、ためたまま次の入力で流すので、動かした量の合計は変わらない（遅れるのは、入力 1〜数個分。
+ * X・Y の組では、X に載せるときに、同じ組の Y の分がまだわからないので、Y から X へ回る分が 1 組だけ遅れる）。
+ * 指を離したとき（INPUT_BTN_TOUCH の「離れた」）に、まだ流していない分（整数の部分）が残っていたら、「離れた」の
+ * 入力を、その分の動き（同期つきの 1 つだけの組）に書き換えて流し、「離れた」は後回しにする: 同じ入力デバイスの
+ * 待ち行列に、目印の入力（INPUT_EV_MSC の RELEASE_MARKER_CODE。値は触れ方の番号）を入れ（input_report）、目印が
+ * ここへ届いたら、「離れた」に戻して後ろへ渡す（残りがまだあれば、軸 1 つずつ繰り返す）。最後の動きを
+ * 取りこぼさずに、「離れた」より前に後ろへ渡すため（一筆書きは「離れた」で確かめる）。
+ * - 目印にするのは、入力デバイスから直接「離れた」を受け取る処理（オートマウスレイヤー）に、「離れた」を 2 回
+ *   見せないため（そちらは、もとの「離れた」をもう受け取っている。リスナーとほかの処理は、この目印では何もしない。
+ *   split_link.c の合図は INPUT_MSC_SCAN で、別の code）。
+ * - 目印が届く前に次の触れ方が始まっていたら（待ち行列に、もう次の「触れた」が入っていたとき）、目印は捨てる
+ *   （後ろの処理には、「離れた」が届かないまま、次の「触れた」が届く）。
+ * - 目印より先に、離した後の慣性の動きが待ち行列に入っていたら、その分は、「離れた」より前に後ろへ届く
+ *   （後ろの処理は、触れている間の動きとして扱う。右のトラックパッドの入力は、通信でまとめて届くので、起こりうる）。
+ * - 待ち行列がいっぱいで目印を入れられないときは、残りを捨てて「離れた」をそのまま通す。
+ * - 入力を、待ち行列を通してスレッドで配る方式（CONFIG_INPUT_MODE_THREAD。Zephyr の既定）だけで使える
+ *   （その場で配る方式だと、目印から戻した「離れた」が、書き換えた動きより先に後ろへ届く）。
+ * 1 未満の端数は、角度を決め直すときに捨てる。0 度のときは、何もせずに通す。
  *
  * 左右のトラックパッドの入力が、別々のスレッドから届いてもよいように、状態は lock で守る。
  */
@@ -41,6 +57,14 @@
 #include "tp_side.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
+
+/* 後回しにした「離れた」の目印（リスナーが何もしない INPUT_EV_MSC。code は、ほかで使っていない番号） */
+#define RELEASE_MARKER_TYPE INPUT_EV_MSC
+#define RELEASE_MARKER_CODE 0x02
+
+/* 指を離したときの残りの流し方（「離れた」を待ち行列で後回しにする）は、入力をスレッドで配る方式でだけ正しく働く */
+BUILD_ASSERT(IS_ENABLED(CONFIG_INPUT_MODE_THREAD),
+             "tp-angle needs CONFIG_INPUT_MODE_THREAD (the release event is re-queued)");
 
 /* 見分ける入力デバイス（トラックパッド）の数 */
 #define MAX_SLOTS 4
@@ -178,6 +202,8 @@ struct slot {
     uint8_t side;
     /* INPUT_BTN_TOUCH が届いたことがあるか */
     bool touch_known;
+    /* 触れ方の番号（「触れた」のたびに増える。後回しにした「離れた」の目印が、今の触れ方のものかを見分ける） */
+    uint32_t touch_seq;
     /* 角度を決めたことがあるか、最後に動きを受け取った時刻 */
     bool started;
     uint32_t last_ms;
@@ -215,6 +241,32 @@ static void begin_touch(struct slot *s) {
     s->cos = cos_of(s->angle);
     s->cursor = (struct axis_pair){0};
     s->scroll = (struct axis_pair){0};
+}
+
+/* 指を離したときに、まだ流していない分（整数の部分）のある軸を 1 つ取り出す。あれば true（code・value は、
+ * その分の動きの入力） */
+static bool take_leftover(struct slot *s, uint16_t *code, int32_t *value) {
+    const struct {
+        int64_t *acc;
+        uint16_t code;
+        bool negate;
+    } axes[] = {
+        {&s->cursor.x, INPUT_REL_X, false},
+        {&s->cursor.y, INPUT_REL_Y, false},
+        // ドライバは、横ホイールを、指を左へ動かした量で送る
+        {&s->scroll.x, INPUT_REL_HWHEEL, true},
+        {&s->scroll.y, INPUT_REL_WHEEL, false},
+    };
+    for (size_t i = 0; i < ARRAY_SIZE(axes); i++) {
+        const int32_t out = (int32_t)(*axes[i].acc / ONE);
+        if (out != 0) {
+            *axes[i].acc -= (int64_t)out * ONE;
+            *code = axes[i].code;
+            *value = axes[i].negate ? -out : out;
+            return true;
+        }
+    }
+    return false;
 }
 
 /* 動きの入力 1 つを回す（event の値と種類を書き換える） */
@@ -273,22 +325,42 @@ static int tp_angle_handle_event(const struct device *dev, struct input_event *e
     ARG_UNUSED(param2);
     ARG_UNUSED(state);
     const bool is_touch = event->type == INPUT_EV_KEY && event->code == INPUT_BTN_TOUCH;
+    const bool is_release = event->type == RELEASE_MARKER_TYPE && event->code == RELEASE_MARKER_CODE;
     const bool is_motion =
         event->type == INPUT_EV_REL &&
         (event->code == INPUT_REL_X || event->code == INPUT_REL_Y ||
          event->code == INPUT_REL_WHEEL || event->code == INPUT_REL_HWHEEL);
-    if (ENTRY_COUNT == 0 || (!is_touch && !is_motion)) {
+    if (ENTRY_COUNT == 0 || (!is_touch && !is_release && !is_motion)) {
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
+    // 「離れた」（届いたもの、または後回しにした目印）で、まだ流していない分があるか
+    bool leftover = false;
+    uint16_t leftover_code = 0;
+    int32_t leftover_value = 0;
+    // 後回しにした目印が、もう古い（その後に、次の触れ方が始まった）
+    bool stale = false;
+    uint32_t touch_seq = 0;
     k_spinlock_key_t key = k_spin_lock(&lock);
     struct slot *s = find_slot(event->dev);
-    if (s != NULL && is_touch) {
+    if (s == NULL) {
+        // 見分けられる数を超えた入力デバイス: 何もしない（目印は出していないので、届かない）
+    } else if (is_touch && event->value) {
         s->touch_known = true;
-        if (event->value) {
-            begin_touch(s);
+        s->touch_seq++;
+        begin_touch(s);
+    } else if (is_touch || is_release) {
+        s->touch_known = true;
+        touch_seq = s->touch_seq;
+        if (is_release && (uint32_t)event->value != s->touch_seq) {
+            stale = true;
+        } else if (s->started && s->angle != 0) {
+            // 組の途中で離れた（続きが届かなかった）ときも、次は新しい組
+            s->cursor.x_sent = s->cursor.y_sent = false;
+            s->scroll.x_sent = s->scroll.y_sent = false;
+            leftover = take_leftover(s, &leftover_code, &leftover_value);
         }
-    } else if (s != NULL) {
+    } else {
         const uint32_t now = k_uptime_get_32();
         if (!s->started || (!s->touch_known && now - s->last_ms > IDLE_MS)) {
             begin_touch(s);
@@ -299,6 +371,28 @@ static int tp_angle_handle_event(const struct device *dev, struct input_event *e
         }
     }
     k_spin_unlock(&lock, key);
+
+    if (stale) {
+        // 古い目印は捨てる（リスナーが何もしない入力のまま止める）
+        event->value = 0;
+        event->sync = false;
+        return ZMK_INPUT_PROC_STOP;
+    }
+    // まだ流していない分があれば、「離れた」の目印を待ち行列に入れて後回しにし、この入力を、その分の動きに書き換える。
+    // 目印は、後でここへ届く（残りがあれば繰り返し、なければ「離れた」に戻して通す）
+    if (leftover && input_report(event->dev, RELEASE_MARKER_TYPE, RELEASE_MARKER_CODE,
+                                 (int32_t)touch_seq, false, K_NO_WAIT) == 0) {
+        event->type = INPUT_EV_REL;
+        event->code = leftover_code;
+        event->value = leftover_value;
+        event->sync = true;
+    } else if (is_release) {
+        // 残りがない（または、待ち行列がいっぱいで後回しにできない。残りは捨てる）: 「離れた」に戻して通す
+        event->type = INPUT_EV_KEY;
+        event->code = INPUT_BTN_TOUCH;
+        event->value = 0;
+        event->sync = true;
+    }
     return ZMK_INPUT_PROC_CONTINUE;
 }
 

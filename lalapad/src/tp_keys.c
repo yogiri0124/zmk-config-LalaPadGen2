@@ -705,15 +705,17 @@ static enum line_lock line_of(uint8_t dir) {
 /* 線（横・縦・斜め）を決めて、step ごとにその向きの binding を送る。dx・dy は指を動かした向き（右・下が正）。
  * s は動かしたトラックパッド、first は表の先頭（1 本指か 2 本指の分）、dirs は送るものがある向き。
  * 線は、動き始めの向きで決める: 斜めの向きに送るものがあれば斜めの線、なければ近いほうの縦・横。
- * 送るものを足したら true */
+ * frame_end は、ドライバが 1 組で送る動き（X と Y）の最後の入力か。斜めを見分けるときは、組の X・Y が
+ * そろってから線を決める（X だけを見て、横の線に決めてしまわないように）。斜めを見分けないときは、
+ * 今までどおり、入力 1 つごとに決める。送るものを足したら true */
 static bool convert_motion(struct axis_acc *acc, int32_t dx, int32_t dy, uint16_t step,
                            const struct held_mode *hm, const struct slot *s, size_t first,
-                           uint8_t dirs) {
+                           uint8_t dirs, bool frame_end) {
     if (acc->line == LINE_NONE) {
         acc->x += dx;
         acc->y += dy;
         const uint8_t diagonals = dirs & TP_KEYS_DIAGONALS;
-        if (!moved_enough(acc->x, acc->y, step, diagonals)) {
+        if ((diagonals != 0 && !frame_end) || !moved_enough(acc->x, acc->y, step, diagonals)) {
             return false;
         }
         acc->line = line_of(direction_of(acc->x, acc->y, diagonals));
@@ -748,7 +750,8 @@ static bool convert_motion(struct axis_acc *acc, int32_t dx, int32_t dy, uint16_
     return queued;
 }
 
-static void track_stroke(struct slot *s, const struct held_mode *hm, int32_t dx, int32_t dy) {
+static void track_stroke(struct slot *s, const struct held_mode *hm, int32_t dx, int32_t dy,
+                         bool frame_end) {
     if (s->stroke.mode == NULL || s->stroke.seq != hm->seq) {
         reset_stroke(s);
         s->stroke = *hm;
@@ -756,8 +759,10 @@ static void track_stroke(struct slot *s, const struct held_mode *hm, int32_t dx,
     s->sx += dx;
     s->sy += dy;
     // 斜めは、このモードの strokes のどれかに出てくる向きだけ見分ける（ほかは、近いほうの縦・横）
+    // 斜めを見分けるときは、組（X と Y）がそろってから向きを決める（convert_motion と同じ）
     const uint8_t diagonals = hm->mode->stroke_diagonals;
-    if (!moved_enough(s->sx, s->sy, hm->mode->stroke_step, diagonals)) {
+    if ((diagonals != 0 && !frame_end) ||
+        !moved_enough(s->sx, s->sy, hm->mode->stroke_step, diagonals)) {
         return;
     }
     // strokes の向きの値（TP_UP など）は、向きの番号（TP_KEYS_UP など）に 1 を足したもの
@@ -833,7 +838,7 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
 
     if (hm != NULL && hm->mode->kind == TP_KEYS_KIND_STROKE && is_cursor) {
         if (!coasting) {
-            track_stroke(s, hm, dx, dy);
+            track_stroke(s, hm, dx, dy, event->sync);
             *converted = true;
         }
         return true;
@@ -842,9 +847,10 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
         (is_cursor ? hm->cursor_dirs[s->side] : hm->scroll_dirs[s->side]) != 0) {
         if (!coasting) {
             *queued |= is_cursor ? convert_motion(&s->cursor, dx, dy, hm->mode->cursor_step, hm,
-                                                  s, 0, hm->cursor_dirs[s->side])
+                                                  s, 0, hm->cursor_dirs[s->side], event->sync)
                                  : convert_motion(&s->scroll, dx, dy, hm->mode->scroll_step, hm,
-                                                  s, hm->mode->dirs, hm->scroll_dirs[s->side]);
+                                                  s, hm->mode->dirs, hm->scroll_dirs[s->side],
+                                                  event->sync);
             *converted = true;
         }
         return true;
