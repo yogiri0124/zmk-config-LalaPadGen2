@@ -86,7 +86,8 @@ static int on_kana_seq_binding_pressed(struct zmk_behavior_binding *binding,
             if (packed == 0) {
                 continue;
             }
-            uint32_t key = ZMK_HID_USAGE(HID_USAGE_KEY, packed & 0xFF);
+            const uint32_t id = packed & 0xFF;
+            uint32_t key = ZMK_HID_USAGE(HID_USAGE_KEY, id);
             if (packed & SQ_KEY_SHIFT) {
                 key = LS(key);
             }
