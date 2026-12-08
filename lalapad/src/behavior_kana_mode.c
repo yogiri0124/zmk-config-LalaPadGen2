@@ -1,7 +1,7 @@
 /*
  * かな配列モードのオン／オフ behavior (&kana_sw KANA_SW_ON / KANA_SW_OFF)。
  * 実際の処理（レイヤー切替と IME のオン／オフの順序管理）は kana_output.c で行う。
- * KANA_SW_OFF は、かな配列モードでないのに layer が（Studio の &tog などで）有効なときも、layer と
+ * KANA_SW_OFF は、かな配列モードでないのに layer が（&tog などで）有効なときも、layer と
  * sub-layers を解除する（かなのレイヤーから抜けられなくならないように）。
  */
 
@@ -30,25 +30,6 @@ struct behavior_kana_mode_config {
 
 // behavior のノードがないとき（入力処理など、同じモジュールのほかの部分だけを使うとき）に未使用の警告を出さない
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
-
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-
-static const struct behavior_parameter_value_metadata param_values[] = {
-    {.display_name = "オン", .value = KANA_SW_ON, .type = BEHAVIOR_PARAMETER_VALUE_TYPE_VALUE},
-    {.display_name = "オフ", .value = KANA_SW_OFF, .type = BEHAVIOR_PARAMETER_VALUE_TYPE_VALUE},
-};
-
-static const struct behavior_parameter_metadata_set param_metadata_set[] = {{
-    .param1_values = param_values,
-    .param1_values_len = ARRAY_SIZE(param_values),
-}};
-
-static const struct behavior_parameter_metadata metadata = {
-    .sets_len = ARRAY_SIZE(param_metadata_set),
-    .sets = param_metadata_set,
-};
-
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
 
 static int on_kana_mode_binding_pressed(struct zmk_behavior_binding *binding,
                                         struct zmk_behavior_binding_event event) {
@@ -79,9 +60,6 @@ static int on_kana_mode_binding_released(struct zmk_behavior_binding *binding,
 static const struct behavior_driver_api behavior_kana_mode_driver_api = {
     .binding_pressed = on_kana_mode_binding_pressed,
     .binding_released = on_kana_mode_binding_released,
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-    .parameter_metadata = &metadata,
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
 };
 
 #define KANA_MODE_CHECK_SUB_LAYER(node_id, prop, idx)                                             \

@@ -46,8 +46,7 @@ struct kana_entry {
 #define K2(a, b) {.len = 2, .keys = {a, b}}
 #define K3(a, b, c) {.len = 3, .keys = {a, b, c}}
 
-/* 文字 ID・表示名（ZMK Studio の一覧に出る名前）・送るキー列（英語配列・ローマ字入力）。
- * 送るキー列の表と ZMK Studio の一覧は、どちらもこの1つの一覧から作る（取り違えや書き漏れが起きないように）。
+/* 文字 ID・その文字（読むためだけ。ファームウェアには入らない）・送るキー列（英語配列・ローマ字入力）。
  * 引数の名前を X にしないこと（キー X を送る行が、引数に置き換わってしまう） */
 #define KANA_LIST(ENTRY)                                                                             \
     ENTRY(KN_A, "あ", K1(A)) \
@@ -190,26 +189,6 @@ static uint32_t *held_slot(uint32_t position, bool alloc) {
 
 static bool is_hold_key(uint32_t id) { return id >= KE_SPACE && id <= KE_TAB; }
 
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-
-#define KANA_METADATA_ENTRY(id, name, keys)                                                        \
-    {.display_name = name, .value = id, .type = BEHAVIOR_PARAMETER_VALUE_TYPE_VALUE},
-
-static const struct behavior_parameter_value_metadata param_values[] = {
-    KANA_LIST(KANA_METADATA_ENTRY)};
-
-static const struct behavior_parameter_metadata_set param_metadata_set[] = {{
-    .param1_values = param_values,
-    .param1_values_len = ARRAY_SIZE(param_values),
-}};
-
-static const struct behavior_parameter_metadata metadata = {
-    .sets_len = ARRAY_SIZE(param_metadata_set),
-    .sets = param_metadata_set,
-};
-
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-
 /* かな 1 文字（KN_…）のローマ字を送る。&kana_key を押したときと、同時押しの判定で預けたかなが同時押しに
  * ならなかったとき（kanji_chord.c）に使う。ctx は behavior_kana_config */
 static void send_kana(const struct zmk_behavior_binding_event *event, uint32_t id,
@@ -296,9 +275,6 @@ static int on_kana_binding_released(struct zmk_behavior_binding *binding,
 static const struct behavior_driver_api behavior_kana_driver_api = {
     .binding_pressed = on_kana_binding_pressed,
     .binding_released = on_kana_binding_released,
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-    .parameter_metadata = &metadata,
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
 };
 
 #define KANA_INST(n)                                                                               \

@@ -5,7 +5,7 @@
  * キーの打鍵として送る。符号を漢字に変えるのは PC 側の IME のローマ字テーブル（Mozkey）で、
  * キーボードは漢字を送らない（どの番号がどの漢字かは docs/google-ime/kanji.tsv に書き、
  * docs/tools/gen_kanji.py でローマ字テーブルと dt-bindings/kana/kanji.h を作る。kanji.h の漢字は、
- * ZMK Studio の一覧に名前として出すためだけに使う）。
+ * キーマップのエディタ Noxrix が名前として出すためだけに使う。ファームウェアには入らない）。
  * そのため、番号に対応する漢字を変えただけなら、ファームウェアの書き換えは要らない（ローマ字テーブルを PC に
  * 読み込み直すだけ）。名前（KJ_…）の番号を変えたときは、ビルドしたときの番号の符号を送るので、書き換えが要る。
  *
@@ -90,37 +90,6 @@ int kanji_output_send(const struct zmk_behavior_binding_event *event, uint32_t i
 
 uint32_t kanji_chord_ms(void) { return chord_config()->chord_ms; }
 
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-
-/* ZMK Studio の一覧。表に漢字があれば、表の漢字を名前に出して選べるようにする（kanji.h の KANJI_LIST。
- * 出す文字はビルドしたときの表のもの。実際に入る漢字は PC 側のローマ字テーブルで決まる）。
- * 表が空のときは、番号の範囲で割り当てられるようにする */
-#if KJ_COUNT > 0
-#define KANJI_METADATA_ENTRY(id, name)                                                             \
-    {.display_name = name, .value = id, .type = BEHAVIOR_PARAMETER_VALUE_TYPE_VALUE},
-
-static const struct behavior_parameter_value_metadata param_values[] = {
-    KANJI_LIST(KANJI_METADATA_ENTRY)};
-#else
-static const struct behavior_parameter_value_metadata param_values[] = {{
-    .display_name = "漢字の番号",
-    .range = {.min = 1, .max = KJ_MAX_ID},
-    .type = BEHAVIOR_PARAMETER_VALUE_TYPE_RANGE,
-}};
-#endif
-
-static const struct behavior_parameter_metadata_set param_metadata_set[] = {{
-    .param1_values = param_values,
-    .param1_values_len = ARRAY_SIZE(param_values),
-}};
-
-static const struct behavior_parameter_metadata metadata = {
-    .sets_len = ARRAY_SIZE(param_metadata_set),
-    .sets = param_metadata_set,
-};
-
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-
 static int on_kanji_binding_pressed(struct zmk_behavior_binding *binding,
                                     struct zmk_behavior_binding_event event) {
     const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
@@ -136,9 +105,6 @@ static int on_kanji_binding_released(struct zmk_behavior_binding *binding,
 static const struct behavior_driver_api behavior_kanji_driver_api = {
     .binding_pressed = on_kanji_binding_pressed,
     .binding_released = on_kanji_binding_released,
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-    .parameter_metadata = &metadata,
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
 };
 
 #define KANJI_INST(n)                                                                              \

@@ -94,7 +94,7 @@ void kana_mode_on(const struct zmk_behavior_binding_event *event, zmk_keymap_lay
  * キューに並べ、合図が処理された（それより前の送信がすべて実行された）時点でかなレイヤーを解除する
  * （IME オフは kana_output_send_keys と同じく Shift・Ctrl を隠して送る）。
  * sub_layers（親指シフト面など）も同じ時点で解除する（親指を押したまま抜けてもシフト面を残さない）。
- * かな配列モードでないときは、layer と sub_layers の解除だけをすぐに行う（Studio の &tog などで
+ * かな配列モードでないときは、layer と sub_layers の解除だけをすぐに行う（&tog などで
  * かなのレイヤーだけが有効になったときに抜けられるように）。layer は kana_mode_on と同じレイヤー ID */
 void kana_mode_off(const struct zmk_behavior_binding_event *event, zmk_keymap_layer_id_t layer,
                    const zmk_keymap_layer_id_t *sub_layers, size_t sub_layers_len, uint32_t tap_ms,

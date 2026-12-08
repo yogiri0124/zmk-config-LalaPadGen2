@@ -63,8 +63,7 @@ BUILD_ASSERT(DT_NODE_EXISTS(DT_NODELABEL(kana_sync)),
 /* 合図の番号（&kana_sync の引数）。かなモードの解除の合図は同時に1つしかない（解除中は解除も入り直しも
  * 受け付けない）。目印は並べた順に処理されるので、どの目印かは呼ぶ側が順番で分かる。
  * 修飾キーを隠す／戻す合図は、打鍵の列ごとに必ず対で並ぶ（戻す合図の再試行中は次の列を並べない）。
- * 0 は使わない（キーマップに &kana_sync 0 と直接書いて押されても何もしない。&kana_sync は ZMK Studio の
- * 一覧には出るが、引数の情報を持たないので Studio からは割り当てられない） */
+ * 0 は使わない（キーマップに &kana_sync 0 と直接書いて押されても何もしない） */
 #define SYNC_KANA_OFF 1
 #define SYNC_MARKER 2
 #define SYNC_MASK_ON 3
@@ -435,7 +434,7 @@ bool kana_input_enabled(void) { return kana_active && off_stage == KANA_OFF_NONE
 
 bool kana_mode_exiting(void) { return off_stage != KANA_OFF_NONE; }
 
-/* かなのレイヤーがほかの操作（Studio で割り当てた &to や &tog など）で解除されたら、かな配列モードも抜けたことにする。
+/* かなのレイヤーがほかの操作（&to や &tog など）で解除されたら、かな配列モードも抜けたことにする。
  * そうしないと「かな配列モード中」のまま残り、次の KANA_SW_ON で入り直せなくなる。
  * IME はオンのまま残る（かな配列モードの解除の手順を通らないため）。解除処理中は、合図の処理に任せる。
  * 接続先が変わったときと、トラックパッドのクリック・ジェスチャーの後は、次のかな・記号の前に IME オンを送り直す
@@ -507,7 +506,7 @@ void kana_mode_off(const struct zmk_behavior_binding_event *event, zmk_keymap_la
     kanji_chord_flush();
 
     if (!kana_active) {
-        // かな配列モードではないのに、かなのレイヤーが（Studio で割り当てた &tog などで）有効になっている:
+        // かな配列モードではないのに、かなのレイヤーが（&tog などで）有効になっている:
         // &kana_key は何も送らないので、レイヤーだけ解除して抜けられるようにする（有効でなければ何も起きない）
         drop_kana_layers(layer, sub_layers, sub_layers_len);
         return;
