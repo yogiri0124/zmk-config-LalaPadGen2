@@ -2,17 +2,16 @@
  * 固定の behavior（zmk,behavior-latch。引数 2 つ: 対象の番号、対象に渡す引数）。
  * keymap には、形ごとのインスタンスを 1 つずつ置く（mode = <LATCH_HOLD> の hold、LATCH_TOGGLE の lock、LATCH_ON の on、
  * LATCH_OFF の off、LATCH_ONESHOT の once）。何に効かせるかは、対象の一覧（zmk,latch-targets の子ノード）から
- * 番号で選ぶ: &lock LT_KP LSHFT、&once LT_MKP LCLK、&on LT_TP_DIAL 0。対象を足すときは、一覧に 1 つ足すだけで、
+ * 番号で選ぶ: &lock LT_KP LSHFT、&once LT_MKP LCLK、&on LT_TP TP_DIAL。対象を足すときは、一覧に 1 つ足すだけで、
  * どの形でも使える（キーの定義は足さない）。
  * 対象の書き方は 3 つ:
- *   bindings = <&tp_arrow>;                 押している間だけ効くキー（引数は使わない。&lock LT_TP_ARROW 0）
+ *   bindings = <&tp TP_ARROW>;              押している間だけ効くキー（引数は使わない。0 を書く）
  *   param-bindings = <&kp>;                 押している間だけ効くキーで、引数を割り当てのときに選ぶ（&lock LT_KP LSHFT）
  *   bindings = <&kana_sw KANA_SW_ON>, <&kana_sw KANA_SW_OFF>;
  *                                           オンにするキーとオフにするキーの組（それぞれ 1 回押して離す）
  *
  * 押している間だけ効くキーは、「指で押し続けているのと同じ」状態にする。固定するときに中のキーの「押した」を、
- * やめるときに「離した」を送るだけで、中のキーが何かは見ない（&kp の修飾キー・文字、&mkp、&mo、&tp_arrow、
- * &cur_slow_hold など）。押した瞬間に 1 回動くだけのキー（マクロ・記号のキーなど）を入れても、1 回動くだけで
+ * やめるときに「離した」を送るだけで、中のキーが何かは見ない（&kp の修飾キー・文字、&mkp、&lyr_hold、&tp など）。押した瞬間に 1 回動くだけのキー（マクロ・記号のキーなど）を入れても、1 回動くだけで
  * 固定にはならない。オンとオフの組は、オンにするときにオンのキーを、やめるときにオフのキーを 1 回押して離す。
  *
  * 状態は中のキー（behavior と引数の組）ごとに 1 つ持ち、どの形のキーからも同じ状態を見る
@@ -59,9 +58,16 @@
  * オフにされたら（レイヤーが解除されたら）状態もオフに戻し、ほかのキーでオンにされていたら、lock・off・once は
  * オフにする（かなモード: かな単打面のレイヤー）。オンのキーを送ってもレイヤーが有効にならなかったときは、
  * オンにならなかったものとして、状態をオフのままにする（かなモードは、送信待ちがあふれていると入らない）。
+ * param-is-state-layer を付けた対象（param-bindings の対象）は、割り当ての引数のレイヤーを、オンの印として使う
+ * （レイヤーの固定 &lyr_hold: 固定するレイヤー）: ほかのモジュールにオフにされたら（そのレイヤーが解除されたら。
+ * かなモードを抜けると、かなのレイヤーの固定はやめる）、中のキーに「離した」を送って状態をオフに戻す。
+ * 中のキーの「押した」がエラーを返したとき（固定できないレイヤー。Default など）は、どの対象でも、オンに
+ * ならなかったものとして、状態をオフのままにする（「離した」は送らない）。
+ * こちらは、ほかの操作でレイヤーが有効になっていても、オフとして扱う（&mo やオートマウスレイヤーで有効な
+ * レイヤーを、その上から固定できる）。
  *
  * 中のキーに渡すレイヤー: release-with-layer がなければ Default として渡す（combos・hold-tap の中のキーと同じ）。
- * 押したレイヤーの解除で自分から終わるキー（tp_ のキーなど）も、レイヤーを離した後まで続く。
+ * 押したレイヤーの解除で自分から終わるキー（&tp のキーなど）も、レイヤーを離した後まで続く。
  * release-with-layer があれば押したレイヤーのまま渡す（中のキーも、こちらも、そのレイヤーの解除で終わる）。
  * キー位置は、固定したキーの位置を渡す（「離した」も同じ位置で送る）。
  *
@@ -121,8 +127,10 @@ struct latch_target {
     bool release_with_layer;
     /* 中のキーが &mkp: 同じボタンのクリックを押したら、やめる */
     bool release_on_click;
-    /* このレイヤーが有効かどうかを、オンの印として使う（なければ -1） */
+    /* このレイヤーが有効かどうかを、オンの印として使う（なければ -1）。組の対象だけ */
     int16_t state_layer;
+    /* 割り当ての引数のレイヤーを、オンの印として使う（param-bindings の対象だけ） */
+    bool param_is_state_layer;
 };
 
 enum latch_state {
@@ -156,6 +164,8 @@ struct latch_slot {
     struct zmk_behavior_binding_event event;
     /* 押したレイヤー（対象が release_with_layer のとき、このレイヤーが解除されたらやめる） */
     int layer;
+    /* オンの印のレイヤー（対象の state-layer、または割り当ての引数。なければ -1） */
+    int32_t state_layer;
     uint16_t key_page;
     uint32_t key_id;
     /* オンにしたときの番号（その後のクリックだけを、このオンに対するクリックとして見る） */
@@ -212,8 +222,8 @@ static struct latch_slot *alloc_slot(const struct zmk_behavior_binding *binding)
 }
 
 /* 中のキーに送る。on: オンにする（押している間だけ効くキーは「押した」、組はオンのキーを 1 回）。
- * on でなければ、やめる（「離した」、組はオフのキーを 1 回） */
-static void invoke(struct latch_slot *slot, bool on, int64_t timestamp) {
+ * on でなければ、やめる（「離した」、組はオフのキーを 1 回）。中のキーが返したエラー（なければ 0 以上）を返す */
+static int invoke(struct latch_slot *slot, bool on, int64_t timestamp) {
     struct zmk_behavior_binding_event event = slot->event;
     event.timestamp = timestamp;
     slot->busy = true;
@@ -239,6 +249,7 @@ static void invoke(struct latch_slot *slot, bool on, int64_t timestamp) {
         LOG_WRN("Latch: failed to turn %s %s (err %d)", on ? "on" : "off",
                 slot->binding.behavior_dev, err);
     }
+    return err;
 }
 
 static void set_off(struct latch_slot *slot, int64_t timestamp) {
@@ -258,6 +269,11 @@ static void set_off(struct latch_slot *slot, int64_t timestamp) {
     slot->used = false;
 }
 
+/* オンの印のレイヤー layer が有効か（キーマップにないレイヤーは、有効でない） */
+static bool state_layer_active(int32_t layer) {
+    return layer >= 0 && layer < ZMK_KEYMAP_LAYERS_LEN && zmk_keymap_layer_active(layer);
+}
+
 /* 中のキー binding をオンにする（オフのときに呼ぶ）。オンにできたら slot を返す */
 static struct latch_slot *set_on(const struct latch_target *target,
                                  const struct zmk_behavior_binding *binding, enum latch_state state,
@@ -271,6 +287,7 @@ static struct latch_slot *set_on(const struct latch_target *target,
     slot->state = state;
     slot->event = *event;
     slot->layer = event->layer;
+    slot->state_layer = target->param_is_state_layer ? (int32_t)binding->param1 : target->state_layer;
     if (!target->release_with_layer) {
         slot->event.layer = zmk_keymap_layer_default();
     }
@@ -283,13 +300,25 @@ static struct latch_slot *set_on(const struct latch_target *target,
 #if LATCH_WATCH_CLICKS
     put_mark(LATCH_MARK_ARMED, slot->arm_seq);
 #endif
-    invoke(slot, true, event->timestamp);
-    if (target->state_layer >= 0 && !zmk_keymap_layer_active(target->state_layer)) {
-        // オンのキーを送っても、オンの印のレイヤーが有効にならなかった: オンにならなかった（状態はオフのまま。
-        // 送っている間にレイヤーの解除で slot が空いたときも、ここで空け直すだけ）
+    if (invoke(slot, true, event->timestamp) < 0) {
+        // 中のキーがオンにするのを断った（固定できないレイヤーなど）: オンにならなかった（状態はオフのまま。
+        // 「押した」が受け付けられていないので、「離した」は送らない）
         slot->state = STATE_OFF;
         slot->end_after_invoke = false;
         slot->used = false;
+        return NULL;
+    }
+    if (slot->state_layer >= 0 && !state_layer_active(slot->state_layer)) {
+        // オンにしても、オンの印のレイヤーが有効にならなかった: オンにならなかった（状態はオフのまま）
+        slot->end_after_invoke = false;
+        if (target->pair) {
+            // 組: オンのキーが効かなかっただけなので、オフのキーは送らない
+            slot->state = STATE_OFF;
+            slot->used = false;
+        } else {
+            // 押している間だけ効くキー: 「離した」を送って、押した分を戻す
+            set_off(slot, event->timestamp);
+        }
         return NULL;
     }
     if (slot->end_after_invoke) {
@@ -341,7 +370,9 @@ void latch_clear_all(void) {
                              (DT_PROP_LEN(node, bindings) == 1 || DT_PROP_LEN(node, bindings) == 2)), \
                  "latch target: one key, or a pair of on and off keys");                           \
     BUILD_ASSERT(LT_PAIR(node) || !DT_NODE_HAS_PROP(node, state_layer),                            \
-                 "latch target: state-layer is only for a pair of on and off keys");
+                 "latch target: state-layer is only for a pair of on and off keys");               \
+    BUILD_ASSERT(LT_PARAM(node) || !DT_PROP(node, param_is_state_layer),                           \
+                 "latch target: param-is-state-layer is only for param-bindings");
 
 #define LATCH_TARGET(node)                                                                         \
     {                                                                                              \
@@ -355,6 +386,7 @@ void latch_clear_all(void) {
         .release_with_layer = DT_PROP(node, release_with_layer),                                   \
         .release_on_click = LT_IS_MKP(node),                                                       \
         .state_layer = DT_PROP_OR(node, state_layer, -1),                                          \
+        .param_is_state_layer = DT_PROP(node, param_is_state_layer),                               \
     }
 
 DT_FOREACH_CHILD(LATCH_TARGETS_NODE, LATCH_TARGET_CHECK)
@@ -378,9 +410,9 @@ static const struct latch_target *resolve(const struct zmk_behavior_binding *bin
     return target;
 }
 
-/* 固定の behavior からはオンにしていないが、ほかのキーでオンになっている（state-layer のレイヤーが有効） */
+/* 固定の behavior からはオンにしていないが、ほかのキーでオンになっている（組の対象の state-layer のレイヤーが有効） */
 static bool on_elsewhere(const struct latch_target *target) {
-    return target->state_layer >= 0 && zmk_keymap_layer_active(target->state_layer);
+    return target->pair && state_layer_active(target->state_layer);
 }
 
 /* ほかのキーでオンになっているものを、オフにする（オフのキーを 1 回押して離す） */
@@ -778,20 +810,28 @@ static int latch_listener(const zmk_event_t *eh) {
             struct latch_slot *slot = &slots[i];
             // 解除の出来事でも、まだ有効なら終えない（固定したレイヤーは、&to などで解除されても固定の listener が
             // 有効にし直す。listener の呼ばれる順番に頼らないように、固定しているかも見る）
-            if (!slot->used || zmk_keymap_layer_active(ly->layer)) {
+            if (!slot->used || zmk_keymap_layer_active(ly->layer) ||
+                layer_lock_is_locked(ly->layer)) {
                 continue;
             }
-            if (slot->target->state_layer == ly->layer) {
-                // オンの印のレイヤーが解除された（ほかのキーでオフにされた）: 状態だけオフに戻す
-                // （自分でオフのキーを送っている最中なら、送り終えたところで戻る）
-                if (!slot->busy) {
+            if (slot->state_layer == (int32_t)ly->layer) {
+                // オンの印のレイヤーが解除された（ほかのキー・ほかのモジュールでオフにされた）。
+                // 自分で中のキーに送っている最中（busy）なら、送り終えたところで戻るので、何もしない
+                if (slot->busy) {
+                    continue;
+                }
+                if (slot->target->pair) {
+                    // 組: もうオフになっているので、状態だけオフに戻す（オフのキーは送らない）
                     slot->state = STATE_OFF;
                     slot->used = false;
+                } else {
+                    // 押している間だけ効くキー: 「離した」を送って、押した分を戻す
+                    set_off(slot, ly->timestamp);
                 }
                 continue;
             }
             if (slot->target->release_with_layer && slot->layer == ly->layer &&
-                (slot->state != STATE_OFF || slot->busy) && !layer_lock_is_locked(ly->layer)) {
+                (slot->state != STATE_OFF || slot->busy)) {
                 set_off(slot, ly->timestamp);
             }
         }

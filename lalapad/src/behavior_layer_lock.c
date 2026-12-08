@@ -1,21 +1,28 @@
 /*
- * レイヤーを固定する behavior（zmk,behavior-layer-lock、引数なし。QMK の Layer Lock）。
+ * レイヤーを固定する behavior（zmk,behavior-layer-lock、引数 1 つ: レイヤー）。
  *
- * 押すと、このキーを置いたレイヤー（押したときに、このキーの割り当てが見つかったレイヤー）を固定する。
- * 固定している間は、ほかの操作でそのレイヤーが解除されても、すぐに有効にし直す（&mo のキーを離しても、
- * オートマウスレイヤーの時間切れでも切れない）。もう一度押すか、固定をすべてやめるキー
- * （zmk,behavior-lock-clear）を押すと、固定をやめて、そのレイヤーを解除する
- * （オートマウスレイヤーが有効にしているレイヤーなら解除はせず、ふだんどおり時間を数え直す）。
+ * 押している間、引数のレイヤーを固定する（&lyr_hold MOUSE_LAYER）。固定している間は、ほかの操作でそのレイヤーが
+ * 解除されても、すぐに有効にし直す（&mo のキーを離しても、オートマウスレイヤーの時間切れでも切れない）。
+ * 離すと、固定をやめて、そのレイヤーを解除する（オートマウスレイヤーが有効にしているレイヤーなら解除はせず、
+ * ふだんどおり時間を数え直す）。固定する前からほかの操作（&tog・かなモードなど）で有効だったレイヤーも、
+ * 固定をやめると解除する（QMK の Layer Lock と同じ）。
+ * ふつうは、固定のキーの対象にして使う（zmk,latch-targets に param-bindings = <&lyr_hold>; と param-is-state-layer を
+ * 書いた対象 LT_LAYER。&lock LT_LAYER MOUSE_LAYER で押すたびに固定する／やめる。&on・&off・&once でも使える）。
  * 一番下のレイヤー（Default）と、conditional_layers が有効・解除するレイヤー（then-layer。数字＋記号でなる
- * システムレイヤーなど）は固定しない（条件で解除されるたびに有効にし直すと、条件の評価と取り合いになるため）。
- * combos・マクロ・hold-tap（&mt など）の中から押すと、ZMK v0.3.0 はレイヤーを Default として渡すので、何もしない
- * （キーマップのレイヤーに直接置く）。
+ * システムレイヤーなど）は固定しない（条件で解除されるたびに有効にし直すと、条件の評価と取り合いになるため。
+ * 押したときにエラーを返すので、固定のキーは、オンにならなかったものとして扱う）。
+ * 固定は、レイヤーごとに 1 つ（押している数は数えない。同じレイヤーを 2 つのキーで押していても、先に離した
+ * ところでやめる。固定のキーは、同じレイヤーの状態を 1 つにまとめて持つので、重ならない）。
+ * ほかのモジュールが固定をやめさせたとき（かなモードを抜けるときの layer_lock_forget、固定をすべてやめるキーの
+ * layer_lock_unlock_all）は、その後で離しても何もしない。
  *
  * 状態はシステムワークキューで書き換える（behavior のコールバックと、レイヤーの出来事の listener）。
  * オートマウスレイヤーの入力処理（入力スレッド）からも読むので、atomic で持つ。
  */
 
 #define DT_DRV_COMPAT zmk_behavior_layer_lock
+
+#include <errno.h>
 
 #include <zephyr/device.h>
 #include <zephyr/logging/log.h>
@@ -77,37 +84,35 @@ void layer_lock_unlock_all(void) {
     }
 }
 
-#if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
-
 static int on_layer_lock_binding_pressed(struct zmk_behavior_binding *binding,
                                          struct zmk_behavior_binding_event event) {
-    const zmk_keymap_layer_id_t layer = event.layer;
-    if (layer >= 32 || layer == zmk_keymap_layer_default() || (conditional_layers & BIT(layer))) {
+    const uint32_t layer = binding->param1;
+    if (layer >= MIN(32, ZMK_KEYMAP_LAYERS_LEN) || layer == zmk_keymap_layer_default() ||
+        (conditional_layers & BIT(layer))) {
+        // 固定しなかったことを、呼んだ側（固定のキー）に知らせる（オンになったものとして覚えないように）
         LOG_DBG("Layer %d cannot be locked", layer);
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -ENOTSUP;
     }
-    if (layer_lock_is_locked(layer)) {
-        unlock_layer(layer);
-    } else {
-        atomic_or(&locked, BIT(layer));
-        zmk_keymap_layer_activate(layer);
-        LOG_DBG("Layer %d locked", layer);
-    }
+    atomic_or(&locked, BIT(layer));
+    zmk_keymap_layer_activate(layer);
+    LOG_DBG("Layer %d locked", layer);
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
 static int on_layer_lock_binding_released(struct zmk_behavior_binding *binding,
                                           struct zmk_behavior_binding_event event) {
+    // 固定していなければ何もしない（固定しなかったレイヤー、ほかのモジュールが固定をやめさせた後。
+    // 自分で固定していないレイヤーを解除しないように）
+    const uint32_t layer = binding->param1;
+    if (layer < 32 && layer_lock_is_locked(layer)) {
+        unlock_layer(layer);
+    }
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
 static const struct behavior_driver_api behavior_layer_lock_driver_api = {
     .binding_pressed = on_layer_lock_binding_pressed,
     .binding_released = on_layer_lock_binding_released,
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-    // 引数なしの behavior として ZMK Studio から割り当てられるようにする
-    .get_parameter_metadata = zmk_behavior_get_empty_param_metadata,
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
 };
 
 /* 固定しているレイヤーが解除されたら、すぐに有効にし直す（&mo のキーを離したときなど） */
@@ -128,5 +133,3 @@ ZMK_SUBSCRIPTION(behavior_layer_lock, zmk_layer_state_changed);
                             CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_layer_lock_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(LAYER_LOCK_INST)
-
-#endif // DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)

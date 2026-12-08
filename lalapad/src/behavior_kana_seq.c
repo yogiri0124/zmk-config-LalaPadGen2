@@ -2,10 +2,12 @@
  * 打鍵の列を送る behavior（zmk,behavior-kana-seq、引数 2 つ: 打鍵を 3 つずつ詰めた値）。
  *
  * 送る打鍵は割り当てのときに引数で選ぶ（記号やカッコごとにキーを定義しない）。引数 1 つに打鍵を 3 つまで、
- * 合わせて 6 つまで詰める（dt-bindings/lalapad/seq.h の SQ(a, b, c)。使わないところは 0）:
- *   &seq_ime SQ(COMMA, 0, 0) 0                「、」
- *   &seq_ime SQ(Z, DOT, Z) SQ(DOT, 0, 0)       「……」
- *   &seq_ime SQ(LBKT, RBKT, LEFT) 0            「」と打って、カーソルを中に
+ * 合わせて 6 つまで詰める（dt-bindings/lalapad/seq.h の SQ(a, b, c)。使わないところは 0）。1 つ目の引数を
+ * SQ の代わりに SQ_IME で書くと、打鍵の前に IME オンを送る（IME のローマ字テーブルで変える記号用）:
+ *   &seq SQ_IME(COMMA, 0, 0) 0                「、」
+ *   &seq SQ_IME(Z, DOT, Z) SQ(DOT, 0, 0)       「……」
+ *   &seq SQ_IME(LBKT, RBKT, LEFT) 0            「」と打って、カーソルを中に
+ *   &seq SQ(LPAR, RPAR, LEFT) 0                () と打って、カーソルを中に（IME を切り替えない）
  * 詰められるのは、キーボードのキー（HID のキーボードのページ）と、その左 Shift つき（LS(N1) など）。
  *
  * ZMK 標準のマクロ（zmk,behavior-macro）との違いは、&kana_key と同じ送り方をすること:
@@ -18,8 +20,8 @@
  *
  * かな配列モードでないときも使える（かなのレイヤーと、ほかのレイヤーに、同じキーを置ける）。
  * IME オン（LANGUAGE_1）を打鍵の前に送るのは次のとき:
- * - かな配列モードでないとき: ime-on を付けたキーは毎回送る（付けていないキーは送らない）。
- * - かな配列モード中: ime-on の有無に関係なく、かな・記号を ime-resync-ms 以上打っていなかったときだけ送る
+ * - かな配列モードでないとき: SQ_IME で書いたキーは毎回送る（SQ で書いたキーは送らない）。
+ * - かな配列モード中: SQ_IME かどうかに関係なく、かな・記号を ime-resync-ms 以上打っていなかったときだけ送る
  *   （ime-resync-ms が 0 なら送らない。かな配列モードに入るときに IME オンを送っている）。
  */
 
@@ -48,10 +50,9 @@ struct behavior_kana_seq_config {
     uint32_t tap_ms;
     uint32_t wait_ms;
     uint32_t ime_resync_ms;
-    bool ime_on;
 };
 
-// behavior のノードがないとき（入力処理など、同じモジュールのほかの部分だけを使うとき）に未使用の警告を出さない
+// behavior のノードがないとき（かな入力のほかの behavior だけを使うとき）に未使用の警告を出さない
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
 static int on_kana_seq_binding_pressed(struct zmk_behavior_binding *binding,
@@ -71,7 +72,7 @@ static int on_kana_seq_binding_pressed(struct zmk_behavior_binding *binding,
         // かな配列モード中: かなと同じく、しばらく打っていなかったときだけ IME オンを先に送る
         ime_on = cfg->ime_resync_ms > 0;
         resync_ms = cfg->ime_resync_ms;
-    } else if (cfg->ime_on) {
+    } else if (binding->param1 & SQ_IME_FLAG) {
         // それ以外: IME の状態がわからないので、毎回 IME オンを先に送る
         ime_on = true;
     }
@@ -129,7 +130,6 @@ static const struct behavior_driver_api behavior_kana_seq_driver_api = {
         .tap_ms = DT_INST_PROP(n, tap_ms),                                                         \
         .wait_ms = DT_INST_PROP(n, wait_ms),                                                       \
         .ime_resync_ms = DT_INST_PROP(n, ime_resync_ms),                                           \
-        .ime_on = DT_INST_PROP(n, ime_on),                                                         \
     };                                                                                             \
     BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, &behavior_kana_seq_config_##n, POST_KERNEL,       \
                             CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_kana_seq_driver_api);

@@ -1,6 +1,6 @@
 # 固定をすべてやめる behavior（引数なし）。押すと、次をまとめてやめる:
-# zmk,behavior-latch の固定と次のキーまでの待ち、
-# カーソル低速の入れ切り・次のキーまで（zmk,behavior-cursor-slow の mode で作ったもの）、レイヤーの固定（zmk,behavior-layer-lock）。
+# zmk,behavior-latch の固定と次のキーまでの待ち（修飾キー・クリック・レイヤー・トラックパッドのモード・かなモードなど）、
+# 固定のキーを通さないレイヤーの固定（zmk,behavior-layer-lock のキーを押し続けている分）。
 
 description: Release every latch and lock
 

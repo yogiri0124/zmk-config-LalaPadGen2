@@ -1,5 +1,5 @@
 /*
- * トラックパッドをキー操作に変える behavior（zmk,behavior-tp-stroke）の strokes プロパティの値。
+ * トラックパッドのモード（zmk,tp-modes）の strokes プロパティの値（一筆書きのモード）。
  *
  * 一筆書きの向きの並び（最大 4 つ）を 1 つの数にまとめる。1 つ目の向きを下の桁に置く（3 ビットずつ）。
  * 例: TP_STROKE2(TP_DOWN, TP_RIGHT) は「下へ動かしてから右へ」。

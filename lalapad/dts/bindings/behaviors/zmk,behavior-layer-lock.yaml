@@ -1,15 +1,15 @@
-# レイヤーを固定する behavior（引数なし。QMK の Layer Lock）。押すと、このキーを置いたレイヤーを固定する
-# （&mo のキーを離しても、オートマウスレイヤーの時間切れでも切れない）。もう一度押すと固定をやめて解除する
+# レイヤーを固定する behavior（引数 1 つ: レイヤー）。押している間、引数のレイヤーを固定する
+# （&mo のキーを離しても、オートマウスレイヤーの時間切れでも切れない）。離すと固定をやめて解除する
 # （オートマウスレイヤーなら、ふだんどおり時間を数え直す）。Default と、conditional_layers が有効・解除する
 # レイヤー（then-layer）は固定しない。かなのレイヤーの固定は、かなモードを抜けるとやめる（kana_output.c が
 # layer_lock_forget を呼ぶ）。
-# 固定する前からほかの操作（&tog・かなモードなど）で有効だったレイヤーも、固定をやめると解除する（QMK と同じ。
+# 固定する前からほかの操作（&tog・かなモードなど）で有効だったレイヤーも、固定をやめると解除する（QMK の Layer Lock と同じ。
 # かなのレイヤーなら、かなモードも終わる。IME はオンのまま）。
-# combos・マクロ・hold-tap（&mt など）の中から押すと、ZMK v0.3.0 はレイヤーを Default として渡すので、何もしない
-# （キーマップのレイヤーに直接置く）。
+# ふつうは、固定のキーの対象にして使う（zmk,latch-targets に param-bindings = <&lyr_hold>; と param-is-state-layer;
+# を書いた対象。&lock LT_LAYER MOUSE_LAYER で、押すたびに固定する／やめる）。
 
-description: Lock the layer this key is on (like QMK Layer Lock)
+description: Hold to lock a layer on (it stays on until released, like QMK Layer Lock)
 
 compatible: "zmk,behavior-layer-lock"
 
-include: zero_param.yaml
+include: one_param.yaml
