@@ -44,6 +44,10 @@ target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_CONTEXT app PRIVATE
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_MORPH app PRIVATE
   src/behavior_morph.c
 )
+# キーをまとめて送り、押している間くり返すキー（&burst）
+target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_BURST app PRIVATE
+  src/behavior_burst.c
+)
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_WORD_LAYER app PRIVATE
   src/behavior_word_layer.c
 )

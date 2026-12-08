@@ -5,6 +5,7 @@
 #   bindings = <&kp E>;       出すキー 1 つ（押したら押す、離したら離す。&kp・&kana_key・マクロなど何でもよい）
 #   repeat;                   bindings の代わり。直前の文字をもう一度出す
 #   within-ms = <150>;        直前の文字から、この時間以内に押したときだけ当てはまる
+#   idle-ms = <300>;          最後のキー入力から、この時間以上あけて押したときだけ当てはまる（after がなくても書ける）
 # 同じキーの規則がいくつも当てはまるときは、after がいちばん長いものを使う（同じ長さなら、先に書いたもの）。
 # after に書けるもの（dt-bindings/lalapad/ctx.h）: ふつうのキー（A、COMMA、EXCL など）、CX_KANA(KN_…)、
 # CX_KANJI(KJ_…)、CX_START（語の頭）。
@@ -33,3 +34,9 @@ child-binding:
       type: int
       default: 0
       description: 直前の文字から、この時間以内に押したときだけ当てはまる（0 = 時間を見ない）
+    idle-ms:
+      type: int
+      default: 0
+      description: >
+        最後のキー入力（履歴に入らないキーも含む。修飾キーは除く）から、この時間以上あけて押したときだけ当てはまる
+        （0 = 時間を見ない）。within-ms と両方書くと、その間のときだけ。after のない規則にも書ける

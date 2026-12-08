@@ -65,6 +65,11 @@ config ZMK_BEHAVIOR_MORPH
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_MORPH_ENABLED)
 
+config ZMK_BEHAVIOR_BURST
+    bool "Key that taps a keycode N times and repeats while held (zmk,behavior-burst)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_BURST_ENABLED)
+
 config ZMK_BEHAVIOR_LEADER
     bool "Leader key (zmk,behavior-leader, zmk,leader-sequences)"
     default y

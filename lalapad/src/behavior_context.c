@@ -12,7 +12,8 @@
  * キーは &ctx CX(0)・&ctx F・&ctx CX(1) のように置く（書き方は dt-bindings/lalapad/ctx.h）。
  *
  * 押したとき:
- * 1. 同じ key の規則のうち、after が履歴の終わりと一致する（within-ms があれば、直前の文字からその時間以内の）ものを
+ * 1. 同じ key の規則のうち、after が履歴の終わりと一致する（within-ms があれば、直前の文字からその時間以内の、
+ *    idle-ms があれば、最後のキー入力からその時間以上あいた）ものを
  *    探し、after がいちばん長いものを使う（同じ長さなら先に書いたもの。after のない規則は、いつでも当てはまる）。
  * 2. 見つかれば、その bindings のキーを押す（離したら離す）。repeat の規則なら、直前の文字をもう一度出す。
  * 3. 見つからなければ、引数の文字をそのまま出す（&ctx F なら F、&ctx CX_KANA(KN_KA) なら「か」。CX(n) なら何も出さない）。
@@ -126,6 +127,8 @@ static uint32_t history[HISTORY_MAX];
 static uint8_t history_len;
 /* 直前の文字を足した時刻（within-ms の判定用） */
 static int64_t history_ms;
+/* 最後にキー入力があった時刻（idle-ms の判定用。履歴に入らないキー・履歴を消すキーも数える。修飾キーは数えない） */
+static int64_t activity_ms;
 
 static void history_push(uint32_t token, int64_t timestamp) {
     if (history_len == HISTORY_MAX) {
@@ -134,9 +137,13 @@ static void history_push(uint32_t token, int64_t timestamp) {
     }
     history[history_len++] = token;
     history_ms = timestamp;
+    activity_ms = timestamp;
 }
 
-void context_reset(void) { history_len = 0; }
+void context_reset(void) {
+    history_len = 0;
+    activity_ms = k_uptime_get();
+}
 
 void context_record(uint32_t token) { history_push(token, k_uptime_get()); }
 
@@ -164,6 +171,7 @@ static void record_keyboard_key(uint32_t id, uint8_t mods, int64_t timestamp) {
             history_len--;
         }
         history_ms = timestamp;
+        activity_ms = timestamp;
         return;
     default:
         break;
@@ -203,6 +211,7 @@ struct context_rule {
     bool repeat;
     /* 直前の文字からこの時間以内だけ当てはまる（0 = 時間を見ない） */
     uint16_t within_ms;
+    uint16_t idle_ms;
     struct zmk_behavior_binding binding;
 };
 
@@ -221,7 +230,9 @@ struct context_rule {
                              (1)),                                                                 \
                  "context rule: after must have 1 to 8 entries");                                  \
     BUILD_ASSERT(DT_PROP(node, within_ms) >= 0 && DT_PROP(node, within_ms) <= 60000,               \
-                 "context rule: within-ms is out of range (0-60000 ms)");
+                 "context rule: within-ms is out of range (0-60000 ms)");                         \
+    BUILD_ASSERT(DT_PROP(node, idle_ms) >= 0 && DT_PROP(node, idle_ms) <= 60000,                   \
+                 "context rule: idle-ms is out of range (0-60000 ms)");
 
 #define RULE_AFTER_DEFINE(node)                                                                    \
     COND_CODE_1(RULE_HAS_AFTER(node),                                                              \
@@ -235,6 +246,7 @@ struct context_rule {
         .after_len = COND_CODE_1(RULE_HAS_AFTER(node), (DT_PROP_LEN(node, after)), (0)),           \
         .repeat = DT_PROP(node, repeat),                                                           \
         .within_ms = DT_PROP(node, within_ms),                                                     \
+        .idle_ms = DT_PROP(node, idle_ms),                                                         \
         .binding = COND_CODE_1(DT_NODE_HAS_PROP(node, bindings),                                   \
                                (ZMK_KEYMAP_EXTRACT_BINDING(0, node)), ({0})),                      \
     },
@@ -257,6 +269,10 @@ static bool rule_matches(const struct context_rule *rule, int64_t timestamp) {
         }
     }
     if (rule->within_ms > 0 && (history_len == 0 || timestamp - history_ms > rule->within_ms)) {
+        return false;
+    }
+    // 起動してから何も打っていなければ、あいているものとして扱う
+    if (rule->idle_ms > 0 && activity_ms != 0 && timestamp - activity_ms < rule->idle_ms) {
         return false;
     }
     return true;

@@ -126,6 +126,8 @@
     //                         CX_KANA(KN_…)（かな）、CX_KANJI(KJ_…)（漢字）、CX_START（語の頭。Space・Enter・Tab の直後）
     // - bindings = <&kp E>;   出すキー 1 つ（&kp・&kana_key・マクロなど）       - repeat;   bindings の代わり。直前の文字をもう一度出す
     // - within-ms = <150>;    直前の文字から、この時間以内に押したときだけ当てはまる
+    // - idle-ms = <300>;      最後のキー入力から、この時間以上あけて押したときだけ当てはまる（after がなくても書ける。
+    //                         within-ms と両方書くと、その間のときだけ）
     // 同じキーの規則がいくつも当てはまるときは、after がいちばん長いものを使う。どれも当てはまらなければ、&ctx の引数の文字を出す。
     // 例:  th_e { key = <CX(0)>; after = <T H>; bindings = <&kp E>; };     again { key = <CX(0)>; repeat; };
     context_rules {
@@ -387,9 +389,22 @@
         // 押し始めたときのレイヤーを離す（&mo のキーを離す）か、ほかのキー（キーコードを送るもの。クリックやレイヤーのキーは除く）を押すと
         // 修飾キーを離す（Alt+Tab なら、選んだウィンドウに切り替わる）。
         // 同じ修飾キーのキーどうしは修飾キーを共有するので、どちらから押し始めても、途中で入れ替えてもよい
+        // timeout-ms: 送るキーを離してから、この時間 &carry のキーを押さなければ、修飾キーを離す（0 なら時間では離さない）
         carry: carry {
             compatible = "zmk,behavior-carry";
             display-name = "Carry";
+            #binding-cells = <2>;
+            timeout-ms = <10000>;
+        };
+
+        // --- burst: キーをまとめて送り、押している間くり返す（自作モジュール lalapad/ の zmk,behavior-burst） ---
+        // 何を何回送るかは引数で選ぶ: &burst 送るキー 回数
+        //   &burst LS(UP) 7     Shift+↑ を 7 回（7 文字ぶん選ぶ）       &burst DOWN 5     ↓ を 5 回
+        // 押したままにすると、delay-ms（既定 400）後から interval-ms（既定 80）ごとに、同じ回数ぶんをくり返す。
+        // 離すと止まる（送っている途中の 1 度ぶんは、最後まで送る）。
+        burst: burst {
+            compatible = "zmk,behavior-burst";
+            display-name = "Burst";
             #binding-cells = <2>;
         };
 

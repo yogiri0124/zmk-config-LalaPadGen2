@@ -1,0 +1,28 @@
+# キーをまとめて送り、押している間くり返す behavior（引数 2 つ: 送るキー、1 度に送る回数）。
+#   &burst LS(UP) 7（Shift+↑ を 7 回）、&burst DOWN 5（↓ を 5 回）、&burst DEL 1（Del。くり返しの速さを決めたいとき）
+# 押すと、送るキーを回数ぶん続けて送る。押したままなら、delay-ms 後から interval-ms ごとに、同じ回数ぶんをくり返す。
+# 離すと止まる（送っている途中の 1 度ぶんは、最後まで送る）。
+
+description: Tap a key N times, and repeat the burst while held
+
+compatible: "zmk,behavior-burst"
+
+include: two_param.yaml
+
+properties:
+  delay-ms:
+    type: int
+    default: 400
+    description: 押したままにしてから、くり返し始めるまでの時間
+  interval-ms:
+    type: int
+    default: 80
+    description: くり返すときの、1 度ぶんを送り終えてから次を送り始めるまでの時間
+  tap-ms:
+    type: int
+    default: 5
+    description: キーを押してから離すまでの時間
+  gap-ms:
+    type: int
+    default: 5
+    description: 1 度ぶんの中で、キーを離してから次に押すまでの時間

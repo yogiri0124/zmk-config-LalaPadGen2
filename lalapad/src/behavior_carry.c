@@ -13,6 +13,8 @@
  * - ほかのキーの入力（キーコードの「押す」）が届いた（そのキーより先に修飾キーを離すので、そのキーは修飾キーなしで届く）
  * - 接続先（USB・BLE プロファイル）が変わった
  * - 別の修飾キーの &carry を押した（前の修飾キーを離してから、新しい修飾キーで始める）
+ * - 送るキーを離してから timeout-ms の間、&carry のキーを押さなかった（timeout-ms が 0 でないとき。押している間は
+ *   数えない。Default のレイヤーに置いたキーや、コンボ・hold-tap の中のキーで、修飾キーが押されたまま残らないように）
  * zmk-tri-state（urob）の swapper と同じ考え方で、同じ修飾キーのキーどうしは修飾キーを共有する
  * （&carry LALT TAB と &carry LALT LS(TAB) のどちらから押し始めても、途中で入れ替えても、Alt は押したまま。
  * 離すのも1回だけ）。
@@ -63,6 +65,22 @@ static uint32_t held_key_position;
 static bool raising;
 /* 自分のキー入力を送っている最中に、押し始めたレイヤーが解除された（送り終えてから終える） */
 static bool end_after_raise;
+/* 時間切れまでの時間（押し始めたキーの定義の timeout-ms。0 なら時間切れにしない） */
+static uint32_t active_timeout_ms;
+
+struct behavior_carry_config {
+    uint32_t timeout_ms;
+};
+
+static void timeout_work_cb(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(timeout_work, timeout_work_cb);
+
+/* 時間切れを数え直す（送るキーを離したとき） */
+static void restart_timeout(void) {
+    if (active && active_timeout_ms > 0) {
+        k_work_reschedule(&timeout_work, K_MSEC(active_timeout_ms));
+    }
+}
 
 static void raise_key(uint32_t keycode, bool pressed) {
     raising = true;
@@ -77,6 +95,7 @@ static void end_carry(void) {
         return;
     }
     active = false;
+    k_work_cancel_delayable(&timeout_work);
     if (held_key != 0) {
         raise_key(held_key, false);
         held_key = 0;
@@ -84,10 +103,20 @@ static void end_carry(void) {
     raise_key(active_mod, false);
 }
 
+static void timeout_work_cb(struct k_work *work) {
+    ARG_UNUSED(work);
+    // 送るキーを押している間は終えない（離したときに数え直す）
+    if (active && held_key == 0) {
+        end_carry();
+    }
+}
+
 static int on_carry_binding_pressed(struct zmk_behavior_binding *binding,
                                     struct zmk_behavior_binding_event event) {
     const uint32_t mod = binding->param1;
     const uint32_t key = binding->param2;
+    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
+    const struct behavior_carry_config *cfg = dev->config;
     if (mod == 0 || key == 0) {
         LOG_WRN("Carry: needs a modifier and a key");
         return ZMK_BEHAVIOR_OPAQUE;
@@ -103,6 +132,9 @@ static int on_carry_binding_pressed(struct zmk_behavior_binding *binding,
         end_after_raise = false;
         raise_key(mod, true);
     }
+    // 押している間は時間切れを数えない（離したときに数え直す）。時間は、最後に押したキーの定義のもの
+    active_timeout_ms = cfg->timeout_ms;
+    k_work_cancel_delayable(&timeout_work);
     // 別のキーで送るキーを押したままなら、先に離す（離さずに押し重ねると、PC に押下として届かない）
     if (held_key != 0) {
         raise_key(held_key, false);
@@ -125,6 +157,7 @@ static int on_carry_binding_released(struct zmk_behavior_binding *binding,
     if (held_key != 0 && held_key == binding->param2 && held_key_position == event.position) {
         raise_key(held_key, false);
         held_key = 0;
+        restart_timeout();
     }
     // 「離す」の処理の中でレイヤーを解除するものは今はないが、念のため押したときと同じく扱う
     if (end_after_raise) {
@@ -187,7 +220,12 @@ ZMK_SUBSCRIPTION(behavior_carry, zmk_layer_state_changed);
 ZMK_SUBSCRIPTION(behavior_carry, zmk_endpoint_changed);
 
 #define CARRY_INST(n)                                                                            \
-    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, NULL, POST_KERNEL,                                \
+    BUILD_ASSERT(DT_INST_PROP(n, timeout_ms) >= 0 && DT_INST_PROP(n, timeout_ms) <= 600000,        \
+                 "carry: timeout-ms is out of range (0-600000 ms)");                               \
+    static const struct behavior_carry_config behavior_carry_config_##n = {                        \
+        .timeout_ms = DT_INST_PROP(n, timeout_ms),                                                 \
+    };                                                                                             \
+    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, &behavior_carry_config_##n, POST_KERNEL,          \
                             CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_carry_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(CARRY_INST)
