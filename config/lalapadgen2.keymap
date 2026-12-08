@@ -8,6 +8,7 @@
 #include <behaviors/kana.dtsi>
 #include <dt-bindings/kana/kanji.h>
 #include <dt-bindings/lalapad/alt.h>
+#include <dt-bindings/lalapad/ctx.h>
 #include <dt-bindings/lalapad/latch.h>
 #include <dt-bindings/lalapad/seq.h>
 #include <dt-bindings/lalapad/tp_keys.h>
@@ -107,6 +108,20 @@
     // - chord-ms（既定 40）: かなキーの同時押しで漢字を出すとき、同時に押したとみなす時間（0 で同時押しを使わない）
     kana_output {
         compatible = "zmk,kana-output";
+    };
+
+    // 直前の文字で出すものが変わるキー（&ctx）の規則の表（自作モジュール lalapad/ の zmk,context-rules。1 つだけ置く）。
+    // 子ノード 1 つが規則 1 つ（名前は自由。順番は、同じ長さの after が重なったときだけ意味がある: 先に書いたものを使う）:
+    // - key = <CX(0)>;        どのキーの規則か（&ctx の引数と同じ値）
+    // - after = <T H>;        直前に出した文字の並び（古い順。8 つまで）。書かなければ、いつでも当てはまる。
+    //                         書けるもの: ふつうのキー（A、COMMA、EXCL など。英字は大文字・小文字を区別しない）、
+    //                         CX_KANA(KN_…)（かな）、CX_KANJI(KJ_…)（漢字）、CX_START（語の頭。Space・Enter・Tab の直後）
+    // - bindings = <&kp E>;   出すキー 1 つ（&kp・&kana_key・マクロなど）       - repeat;   bindings の代わり。直前の文字をもう一度出す
+    // - within-ms = <150>;    直前の文字から、この時間以内に押したときだけ当てはまる
+    // 同じキーの規則がいくつも当てはまるときは、after がいちばん長いものを使う。どれも当てはまらなければ、&ctx の引数の文字を出す。
+    // 例:  th_e { key = <CX(0)>; after = <T H>; bindings = <&kp E>; };     again { key = <CX(0)>; repeat; };
+    context_rules {
+        compatible = "zmk,context-rules";
     };
 
     // トラックパッドのモードの一覧（自作モジュール lalapad/ の zmk,tp-modes）。番号は上の TP_ と同じ順番。
@@ -251,6 +266,7 @@
         // 定義は種類ごとに 1 つで、中身は割り当てのときの引数で選ぶ（対象・文字・モードごとにキーを定義しない）:
         //   hold・lock・on・off・once: 固定     lock_clear: 固定の解除     lyr_hold: レイヤーの固定（固定のキーの対象）
         //   tp: トラックパッドのモード           carry: 修飾キーを押したままキーを続けて送る（Alt+Tab など）
+        //   ctx: 直前の文字で出すものが変わるキー
         //   seq: 打鍵の並び（記号・カッコ）      alt: Alt コードで送る文字   kana_: かな    num_: Num Word    link_: Chrome のリンク
         // display-name は、キーの上に出す短い名前（9 文字まで）。
 
@@ -323,6 +339,18 @@
             compatible = "zmk,behavior-carry";
             display-name = "Carry";
             #binding-cells = <2>;
+        };
+
+        // --- ctx: 直前の文字で出すものが変わるキー（自作モジュール lalapad/ の zmk,behavior-context） ---
+        // 何のあとで何を出すかは、上の context_rules に書く。引数は、このキーの名前:
+        //   &ctx CX(0)             専用のキー（番号は自由）。当てはまる規則がなければ何も出さない
+        //   &ctx F                 当てはまる規則がなければ F を出す（文字のキーを置き換える使い方）
+        //   &ctx CX_KANA(KN_KA)    当てはまる規則がなければ「か」を出す（かな配列モード中）
+        // 引数が 1 つなので、hold-tap のタップ側にも置ける（bindings = <&kp>, <&ctx>;）
+        ctx: ctx {
+            compatible = "zmk,behavior-context";
+            display-name = "Context";
+            #binding-cells = <1>;
         };
 
         // --- lyr_hold: レイヤーの固定（自作モジュール lalapad/ の zmk,behavior-layer-lock） ---

@@ -28,8 +28,10 @@
 #include <zmk/behavior.h>
 
 #include <dt-bindings/kana/kanji.h>
+#include <dt-bindings/lalapad/ctx.h>
 #include <dt-bindings/zmk/keys.h>
 
+#include "context.h"
 #include "kana_output.h"
 #include "kanji_output.h"
 
@@ -59,6 +61,9 @@ int kanji_output_send(const struct zmk_behavior_binding_event *event, uint32_t i
     }
 
     const uint32_t keys[] = {SEMICOLON, kanji_letters[id / 26], kanji_letters[id % 26]};
+
+    // 直前の文字の履歴（&ctx）には、符号の打鍵ではなく、漢字 1 文字として入れる
+    context_record(CX_KANJI(id));
 
     // かなと同じく、しばらく打っていなかったら IME オンを先に送る（kana_output の ime-resync-ms が 0 なら送らない）。
     // 登録できなかったときは、順番を守るため残りを送らない

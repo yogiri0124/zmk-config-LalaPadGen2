@@ -82,6 +82,14 @@ enum kana_ime {
 int kana_output_send_keys(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
                           size_t keys_len, enum kana_ime ime);
 
+/* かな 1 文字（KN_…）を、&kana_key を押したときと同じ送り方で 1 回送る（behavior_kana.c。直前の文字で出すものが
+ * 変わるキー &ctx が使う）。かな配列モードでないとき・解除処理中・かなでない番号（編集用のキーを含む）は送らない */
+void kana_output_send_kana(const struct zmk_behavior_binding_event *event, uint32_t id);
+
+/* かな・漢字・打鍵の列・IME オン／オフの打鍵を送っている最中か（送信キューで「修飾キーを隠す」合図が処理されてから、
+ * 「戻す」合図が処理されるまで）。この間のキーコードの出来事は、列の打鍵（behavior_context.c が、履歴に数えない） */
+bool kana_output_sending(void);
+
 /* かな配列モード中で、かつ解除処理中でなければ true（&kana_key の入力を受け付ける） */
 bool kana_input_enabled(void);
 

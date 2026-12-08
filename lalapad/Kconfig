@@ -55,6 +55,11 @@ config ZMK_BEHAVIOR_CARRY
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_CARRY_ENABLED)
 
+config ZMK_BEHAVIOR_CONTEXT
+    bool "Key whose output depends on the characters typed before it (zmk,behavior-context, zmk,context-rules)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_CONTEXT_ENABLED)
+
 config ZMK_BEHAVIOR_ALT_CODE
     bool "Windows Alt code behavior (zmk,behavior-alt-code)"
     default y

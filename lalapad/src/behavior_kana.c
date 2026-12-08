@@ -27,8 +27,10 @@
 #include <zmk/matrix.h>
 
 #include <dt-bindings/kana/kana.h>
+#include <dt-bindings/lalapad/ctx.h>
 #include <dt-bindings/zmk/keys.h>
 
+#include "context.h"
 #include "kana_output.h"
 #include "kanji_chord.h"
 
@@ -191,12 +193,26 @@ static void send_kana(const struct zmk_behavior_binding_event *event, uint32_t i
     // 編集用のキーの前には送らない（IME オフのときに全角スペースなどにならないように）。
     // IME オンを登録できなかったときは、順番を守るため、この文字は送らない（次の入力で改めて IME オンを試す）
     const struct kana_entry *entry = &kana_table[id];
+    // 直前の文字の履歴（&ctx）には、ローマ字の打鍵ではなく、かな 1 文字として入れる
+    context_record(CX_KANA(id));
     const int ret = kana_output_send_keys(event, entry->keys, entry->len, KANA_IME_RESYNC);
     if (ret < 0) {
         // -EBUSY / -ENOSPC: その打鍵から先は登録していない。-EAGAIN: 「離す」は自動で再試行される。
         // いずれも同じ文字の残りは送っていない（順番が崩れないように）
         LOG_WRN("Behavior queue busy/full (err %d), dropped (rest of) kana id %u", ret, id);
     }
+}
+
+void kana_output_send_kana(const struct zmk_behavior_binding_event *event, uint32_t id) {
+    if (id == 0 || id > KN_MAX_ID || kana_table[id].len == 0 || is_hold_key(id)) {
+        LOG_WRN("Unknown kana id %u", id);
+        return;
+    }
+    if (!kana_input_enabled()) {
+        LOG_DBG("Kana input disabled, dropped kana id %u", id);
+        return;
+    }
+    send_kana(event, id);
 }
 
 static int on_kana_binding_pressed(struct zmk_behavior_binding *binding,

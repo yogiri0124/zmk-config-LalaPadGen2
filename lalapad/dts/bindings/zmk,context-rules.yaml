@@ -1,0 +1,35 @@
+# 直前の文字で出すものが変わるキー（zmk,behavior-context、&ctx）の規則の表。keymap のルートに 1 つだけ置く。
+# 子ノード 1 つが規則 1 つ:
+#   key = <CX(0)>;            どのキーの規則か（&ctx の引数と同じ値）
+#   after = <T H>;            直前に出した文字の並び（古い順。8 つまで）。書かなければ、いつでも当てはまる
+#   bindings = <&kp E>;       出すキー 1 つ（押したら押す、離したら離す。&kp・&kana_key・マクロなど何でもよい）
+#   repeat;                   bindings の代わり。直前の文字をもう一度出す
+#   within-ms = <150>;        直前の文字から、この時間以内に押したときだけ当てはまる
+# 同じキーの規則がいくつも当てはまるときは、after がいちばん長いものを使う（同じ長さなら、先に書いたもの）。
+# after に書けるもの（dt-bindings/lalapad/ctx.h）: ふつうのキー（A、COMMA、EXCL など）、CX_KANA(KN_…)、
+# CX_KANJI(KJ_…)、CX_START（語の頭）。
+
+description: Rules for the context key behavior
+
+compatible: "zmk,context-rules"
+
+child-binding:
+  description: 規則 1 つ
+  properties:
+    key:
+      type: int
+      required: true
+      description: どのキーの規則か（&ctx の引数と同じ値）
+    after:
+      type: array
+      description: 直前に出した文字の並び（古い順。8 つまで）。書かなければ、いつでも当てはまる
+    bindings:
+      type: phandle-array
+      description: 出すキー 1 つ
+    repeat:
+      type: boolean
+      description: bindings の代わりに、直前の文字をもう一度出す
+    within-ms:
+      type: int
+      default: 0
+      description: 直前の文字から、この時間以内に押したときだけ当てはまる（0 = 時間を見ない）

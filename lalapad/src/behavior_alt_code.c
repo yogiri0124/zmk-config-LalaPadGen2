@@ -106,6 +106,7 @@
 #endif
 
 /* KANA_CHECK_MS は、かな入力のモジュールがないビルドでも使う（関数はかな入力のモジュールがあるときだけ呼ぶ） */
+#include "context.h"
 #include "kana_output.h"
 #include "alt_code.h"
 #include "word_layer.h"
@@ -677,6 +678,8 @@ static int on_alt_code_binding_pressed(struct zmk_behavior_binding *binding,
         LOG_WRN("Too many pending alt code presses, ignoring");
         return ZMK_BEHAVIOR_OPAQUE;
     }
+    // Alt コードで送る文字は、直前の文字の履歴（&ctx）に入れられないので、履歴を空にする
+    context_reset();
     pending[pending_count++] = (struct pending_press){
         .cfg = cfg,
         // 2 文字目が 0 なら、1 文字だけ送る

@@ -39,6 +39,7 @@
 
 #include <dt-bindings/lalapad/seq.h>
 
+#include "context.h"
 #include "kana_output.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -87,6 +88,12 @@ static int on_kana_seq_binding_pressed(struct zmk_behavior_binding *binding,
     if (keys_len == 0) {
         LOG_WRN("Key sequence: no keys");
         return ZMK_BEHAVIOR_OPAQUE;
+    }
+
+    // 直前の文字の履歴（&ctx）には、打鍵 1 つずつを、ふつうのキーと同じ決まりで入れる（送っている間の
+    // キーコードの出来事は、履歴に数えないため）
+    for (size_t i = 0; i < keys_len; i++) {
+        context_record_key(keys[i]);
     }
 
     // IME オンを登録できなかったとき（または「離す」を再試行中）は、順番を守るため打鍵は送らない

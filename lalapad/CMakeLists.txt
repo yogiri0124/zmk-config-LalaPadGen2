@@ -1,4 +1,4 @@
-# このリポジトリの自作モジュール（かな入力・記号キー・漢字入力、キーの固定（修飾キー・クリックなど）・固定の解除、
+# このリポジトリの自作モジュール（かな入力・記号キー・漢字入力、直前の文字で出すものが変わるキー、キーの固定（修飾キー・クリックなど）・固定の解除、
 # オートマウスレイヤー、レイヤーの固定、Num Word、Alt コード入力、修飾キーを押したままキーを続けて送るキー、
 # トラックパッドのモード（カーソル低速・スクロールスナップ・キー操作に変える）、キー位置の送信、
 # トラックパッドのキー位置の出来事の中継）。
@@ -30,6 +30,10 @@ endif()
 # alt_code_is_own_event で見分ける）
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_CARRY app PRIVATE
   src/behavior_carry.c
+)
+# 直前の文字で出すものが変わるキー（&ctx）も、同じ理由で Alt コードより前に足す（履歴は、入力が届いた順に取る）
+target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_CONTEXT app PRIVATE
+  src/behavior_context.c
 )
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_WORD_LAYER app PRIVATE
   src/behavior_word_layer.c

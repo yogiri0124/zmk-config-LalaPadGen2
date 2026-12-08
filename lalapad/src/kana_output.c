@@ -46,6 +46,7 @@
 #include <dt-bindings/zmk/hid_usage_pages.h>
 #include <dt-bindings/zmk/keys.h>
 
+#include "context.h"
 #include "kana_output.h"
 #include "kanji_chord.h"
 #include "layer_lock.h"
@@ -223,6 +224,10 @@ static uint32_t mask_on_done;
 /* mask_on_cancelled なら、mask_on_cancel_seq 番目に処理される「隠す」合図では隠さない */
 static bool mask_on_cancelled;
 static uint32_t mask_on_cancel_seq;
+/* 列の打鍵を送っている最中（「隠す」合図を処理してから、「戻す」合図を処理するまで） */
+static bool sending;
+
+bool kana_output_sending(void) { return sending; }
 
 void kana_output_mask_mods(enum kana_mask_owner owner, uint8_t mods) {
     mask_mods[owner] = mods;
@@ -254,6 +259,7 @@ static void cancel_kana_mask(void) {
     // その列の「隠す」合図は処理済み（いま隠しているのはその列の分）: すぐ戻す。
     // 注意: その列の打鍵がまだキューに残っていれば、それらは隠さずに送られる（押したままの Shift・Ctrl が
     // かかる）。隠したままになるよりはよいとして、起きないはずのこの場合には備えない
+    sending = false;
     kana_output_mask_mods(KANA_MASK_KANA, 0);
 }
 
@@ -414,9 +420,11 @@ void kana_output_on_sync(uint32_t token) {
             mask_on_cancelled = false;
             return;
         }
+        sending = true;
         kana_output_mask_mods(KANA_MASK_KANA, KANA_MASKED_MODS);
         return;
     case SYNC_MASK_OFF:
+        sending = false;
         kana_output_mask_mods(KANA_MASK_KANA, 0);
         return;
     case SYNC_KANA_OFF:
@@ -498,6 +506,9 @@ void kana_mode_on(const struct zmk_behavior_binding_event *event, zmk_keymap_lay
     last_char_ms = k_uptime_get();
     char_sent = true;
 
+    // IME の状態が変わるので、直前の文字の履歴（&ctx）は空にする
+    context_reset();
+
     kana_layer = layer;
     kana_active = true;
     zmk_keymap_layer_activate(kana_layer);
@@ -520,6 +531,7 @@ void kana_mode_off(const struct zmk_behavior_binding_event *event, zmk_keymap_la
     }
 
     // この時点から &kana_key の入力は受け付けない（レイヤー解除までの間の入力は捨てる）
+    context_reset();
     off_stage = KANA_OFF_SEND_IME_OFF;
     off_event = *event;
     off_sub_layers = sub_layers;

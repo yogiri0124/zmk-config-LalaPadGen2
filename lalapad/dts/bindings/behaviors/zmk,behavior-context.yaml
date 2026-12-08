@@ -1,0 +1,10 @@
+# 直前の文字で出すものが変わるキー（引数 1 つ: このキーの名前。dt-bindings/lalapad/ctx.h）。
+#   &ctx CX(0)（専用のキー）、&ctx F（当てはまる規則がなければ F）、&ctx CX_KANA(KN_KA)（なければ「か」）
+# 何のあとで何を出すかは、keymap のルートの zmk,context-rules のノードに書く（キーごとには定義しない）。
+# 引数が 1 つなので、hold-tap のタップ側にも置ける（bindings = <&kp>, <&ctx>;）。
+
+description: Key whose output depends on the characters typed just before it
+
+compatible: "zmk,behavior-context"
+
+include: one_param.yaml
