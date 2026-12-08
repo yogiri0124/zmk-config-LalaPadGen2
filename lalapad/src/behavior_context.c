@@ -41,6 +41,7 @@
 
 #include <string.h>
 #include <zephyr/device.h>
+#include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <drivers/behavior.h>
@@ -52,7 +53,6 @@
 #include <zmk/hid.h>
 #include <zmk/keymap.h>
 #if IS_ENABLED(CONFIG_ZMK_POINTING)
-#include <zmk/events/mouse_button_state_changed.h>
 #endif
 
 #include <dt-bindings/zmk/hid_usage_pages.h>
@@ -449,16 +449,6 @@ static int context_listener(const zmk_event_t *eh) {
                    kc->timestamp);
         return ZMK_EV_EVENT_BUBBLE;
     }
-#if IS_ENABLED(CONFIG_ZMK_POINTING)
-    const struct zmk_mouse_button_state_changed *mb = as_zmk_mouse_button_state_changed(eh);
-    if (mb != NULL) {
-        if (mb->state) {
-            // クリック: カーソルが動いたかもしれない
-            context_reset();
-        }
-        return ZMK_EV_EVENT_BUBBLE;
-    }
-#endif
     if (as_zmk_endpoint_changed(eh) != NULL) {
         k_work_submit(&reset_work);
     }
@@ -468,9 +458,20 @@ static int context_listener(const zmk_event_t *eh) {
 ZMK_LISTENER(behavior_context, context_listener);
 ZMK_SUBSCRIPTION(behavior_context, zmk_keycode_state_changed);
 ZMK_SUBSCRIPTION(behavior_context, zmk_endpoint_changed);
-#if IS_ENABLED(CONFIG_ZMK_POINTING)
-ZMK_SUBSCRIPTION(behavior_context, zmk_mouse_button_state_changed);
-#endif
+
+/* クリック: カーソルが動いたかもしれないので、履歴を空にする。ZMK v0.3.0 のマウスのボタン（&mkp。
+ * zmk,behavior-mouse-key-press）は、ボタンを入力の出来事（INPUT_EV_KEY）として自分のデバイスから出すので、それを
+ * 受け取る（トラックパッドのタップも、キー位置を通って &mkp になる）。入力のスレッドで呼ばれることがあるので、ワークで行う */
+static inline void context_click(struct input_event *evt) {
+    if (evt->type == INPUT_EV_KEY && evt->value != 0) {
+        k_work_submit(&reset_work);
+    }
+}
+
+/* 受け取る関数は、デバイスごとに分ける（INPUT_CALLBACK_DEFINE は、関数の名前で登録を作るため） */
+#define CONTEXT_CLICK_CB(node)                                                                         static void _CONCAT(context_click_cb_, DT_DEP_ORD(node))(struct input_event *evt) {                    context_click(evt);                                                                            }                                                                                                  INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(node), _CONCAT(context_click_cb_, DT_DEP_ORD(node)));
+
+DT_FOREACH_STATUS_OKAY(zmk_behavior_mouse_key_press, CONTEXT_CLICK_CB)
 
 #define CONTEXT_INST(n)                                                                            \
     BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, NULL, POST_KERNEL,                                \
