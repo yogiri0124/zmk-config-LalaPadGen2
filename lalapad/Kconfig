@@ -80,6 +80,11 @@ config ZMK_TP_KEYS
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_INPUT_PROCESSOR_TP_KEYS_ENABLED && ZMK_POINTING)
 
+config ZMK_TP_ZONES
+    bool "Trackpad zones (zmk,tp-zones)"
+    default y
+    depends on ZMK_TP_KEYS && ZMK_BEHAVIOR_TP && DT_HAS_ZMK_TP_ZONES_ENABLED
+
 config ZMK_SCROLL_SNAP_GATE
     bool "Scroll snap gate input processor (zmk,input-processor-scroll-snap-gate)"
     default y

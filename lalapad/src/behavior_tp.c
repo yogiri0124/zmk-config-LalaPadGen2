@@ -31,14 +31,6 @@
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
-/* モード（zmk,tp-modes の子ノード 1 つ） */
-struct tp_mode {
-    bool cursor_slow;
-    bool scroll_snap;
-    /* トラックパッドの動きをキーに変える（変えないモードは NULL） */
-    const struct tp_keys_mode *keys;
-};
-
 /* ---- モードの一覧（zmk,tp-modes の子ノードを、書いた順に。番号は 0 から） ---- */
 
 #define TP_MODES_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(zmk_tp_modes)
@@ -119,12 +111,16 @@ DT_FOREACH_CHILD_STATUS_OKAY(TP_MODES_NODE, TP_MODE_DEFINE)
 
 static const struct tp_mode modes[] = {DT_FOREACH_CHILD_SEP(TP_MODES_NODE, TP_MODE_ENTRY, (, ))};
 
+const struct tp_mode *tp_mode_get(uint32_t index) {
+    return index < ARRAY_SIZE(modes) ? &modes[index] : NULL;
+}
+
 static const struct tp_mode *mode_of(const struct zmk_behavior_binding *binding) {
-    if (binding->param1 >= ARRAY_SIZE(modes)) {
+    const struct tp_mode *mode = tp_mode_get(binding->param1);
+    if (mode == NULL) {
         LOG_WRN("Trackpad mode: no mode %d", binding->param1);
-        return NULL;
     }
-    return &modes[binding->param1];
+    return mode;
 }
 
 static int on_tp_binding_pressed(struct zmk_behavior_binding *binding,

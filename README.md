@@ -41,7 +41,7 @@
 
 | モジュール | 用途 |
 | --- | --- |
-| [yogiri0124/zmk-driver-iqs9151](https://github.com/yogiri0124/zmk-driver-iqs9151) `v1.0.0-lalapad-touch.1` | トラックパッドのドライバ。ShiniNet 版 v1.0.0 に「指が触れている／離れた」の通知を足した複製 |
+| [yogiri0124/zmk-driver-iqs9151](https://github.com/yogiri0124/zmk-driver-iqs9151) `v1.0.0-lalapad-touch.2` | トラックパッドのドライバ。ShiniNet 版 v1.0.0 に「指が触れている／離れた」の通知と、触れ始めの位置の通知を足した複製 |
 | [kot149/zmk-scroll-snap](https://github.com/kot149/zmk-scroll-snap) | スクロールを縦か横にそろえる |
 | [caksoylar/zmk-rgbled-widget](https://github.com/caksoylar/zmk-rgbled-widget)、[ShiniNet/zmk-easy-charge-indicator](https://github.com/ShiniNet/zmk-easy-charge-indicator) | LED の表示（元と同じ） |
 | `lalapad/`（このリポジトリの自作） | かな入力、オートマウスレイヤー、記号キーなど |
@@ -518,6 +518,7 @@ layer_id_7: KANA_LAYER {
 | `hold` `lock` `on` `off` `once` | `&lock 対象 引数` | 好きな対象を、押している間だけ／押すたびに切り替え／オンだけ／オフだけ／次のキーまで、オンにする（`&lock LT_KP LSHFT`。[キーの固定](#キーの固定)） |
 | `lock_clear` | `&lock_clear` | 固定をすべてやめる（固定のキーでオンにしたもの全部と、次のキーまでの待ち） |
 | `tp` | `&tp モード` | 押している間だけ、トラックパッドの働きを変える。`TP_SLOW`（カーソルを 1/3 の速さに）、`TP_SNAP`（スクロールを縦か横にそろえる）、`TP_ARROW`・`TP_DIAL`・`TP_DRAW`（矢印キー／ダイヤル／一筆書きに変える。[トラックパッドでキー操作](#トラックパッドでキー操作)）。モードは keymap の `tp_modes` に並べる |
+| （区画） | keymap のルートの `tp_zones` | トラックパッドの区画。指が触れ始めた位置が区画の中なら、指を離すまで、その区画のモードにする（`dial { pad = "right"; x = <85 100>; mode = <TP_DIAL>; };` で、右のトラックパッドの右端 15% から触れ始めるとダイヤル）。`bindings`（8 つ）を書くと、その触れ方のタップ・ジェスチャーの代わりにキーを出す（`&trans` はそのまま）。範囲は幅・高さに対する百分率。`layers` で、レイヤーごとに変えられる |
 | `carry` | `&carry 修飾キー 送るキー` | 修飾キーを押したまま、キーを続けて送る。`&carry LALT TAB`（Alt+Tab。ウィンドウの切り替え）、`&carry LALT LS(TAB)`（逆向き）、`&carry LCTRL TAB`（Ctrl+Tab）。最初に押したときから修飾キーを押したままにし、押し始めたレイヤーを離すか、ほかのキー（文字・記号・修飾キーなど。クリックやレイヤーのキーでは離さない）を押すと修飾キーを離す（同じ修飾キーのキーどうしは修飾キーを共有するので、途中で入れ替えてもよい。接続先の切り替えでも離す） |
 | `leader` | `&leader 番号` | リーダーキー。押して離したあと、キーを順に押すと、keymap のルートの `leader_sequences` に書いた並びのキーを出す（`date { key-positions = <18 20>; bindings = <&mc3>; };` で、リーダー → 位置 18 → 位置 20）。並びはキーの位置で書くので、かなのレイヤーでも同じ位置で使える（`layers = <KANA_LAYER>;` で、レイヤーごとに出すキーを変えられる）。並びのキーはキーマップに渡らない。どの並びにも続かないキーを押すと、何も出さずに終わる（そのキーは捨てる）。やめるには、時間切れ（`timeout-ms`。既定 1000）を待つか、同じリーダーキーをもう一度押す |
 | `morph` | `&morph ふつうのキー Shift のときのキー` | Shift を押しているかどうかで、出すキーが変わる。`&morph COMMA SEMI`（ふつうは「,」、Shift で「;」）、`&morph BSPC DEL`、`&morph N1 LS(N2)`（Shift で Shift+2。2 つ目に付けた修飾キーはそのままかかる）。組み合わせは引数で選ぶ（組み合わせごとに定義しない）。2 つ目のキーを押している間は、押している Shift を PC から隠す（その間に押したほかのキーにも Shift がかからない）。`&sk` や固定の Shift でも変わる |
