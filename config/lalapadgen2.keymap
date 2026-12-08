@@ -133,6 +133,10 @@
     // 例:  th_e { key = <CX(0)>; after = <T H>; bindings = <&kp E>; };     again { key = <CX(0)>; repeat; };
     context_rules {
         compatible = "zmk,context-rules";
+        th_e { key = <CX(0)>; after = <T H>; bindings = <&kp E>; within-ms = <300>; };
+        again { key = <CX(0)>; repeat; idle-ms = <100>; };
+        kana_n { key = <CX_KANA(KN_KA)>; after = <CX_START CX_KANA(KN_KA)>; bindings = <&kana_key KN_NN>; };
+        plain { key = <F>; after = <J>; bindings = <&kp U>; within-ms = <150>; idle-ms = <20>; };
     };
 
     // リーダーキー（&leader）の並びの表（自作モジュール lalapad/ の zmk,leader-sequences。1 つだけ置く）。
@@ -147,6 +151,10 @@
     // 例:  date { key-positions = <18 20>; bindings = <&kp F5>; };
     leader_sequences {
         compatible = "zmk,leader-sequences";
+        timeout-ms = <800>;
+        one { key-positions = <18 20>; bindings = <&kp F5>; };
+        two { key-positions = <18>; bindings = <&kp F6>; layers = <0 1>; leader = <1>; };
+        three { key-positions = <18 20 21 22 23 24 25 26>; bindings = <&text 0>; };
     };
 
     // トラックパッドの区画の一覧（自作モジュール lalapad/ の zmk,tp-zones。1 つだけ置く）。子ノード 1 つが区画 1 つ（名前は自由）。
@@ -161,6 +169,11 @@
     // 例:  dial { pad = "right"; x = <85 100>; mode = <TP_DIAL>; };
     tp_zones {
         compatible = "zmk,tp-zones";
+        dial { pad = "right"; x = <85 100>; mode = <TP_DIAL>;
+               bindings = <&kp A>, <&trans>, <&trans>, <&trans>, <&trans>, <&trans>, <&trans>, <&trans>; };
+        top { layers = <0>; y = <0 20>;
+              bindings = <&mkp LCLK>, <&trans>, <&trans>, <&trans>, <&trans>, <&trans>, <&trans>, <&kp B>; };
+        slow { pad = "left"; x = <0 10>; y = <50 100>; mode = <TP_SLOW>; };
     };
 
     // 状態の表（自作モジュール lalapad/ の zmk,triggers）。状態が成り立ったとき・成り立たなくなったときに、キーを 1 回出す
@@ -176,6 +189,10 @@
     // 例:  usb_layer { on = <TG_OUT_USB>; bindings = <&tog 5>, <&tog 5>; };
     triggers {
         compatible = "zmk,triggers";
+        tap-ms = <20>;
+        usb { on = <TG_OUT_USB>; bindings = <&kp F13>, <&kp F14>; };
+        both { on = <TG_LAYER(1) TG_NOT(TG_LED(TG_LED_CAPS))>; all; bindings = <&kp F15>; };
+        off_only { on = <TG_IDLE TG_BATTERY_BELOW(20) TG_PROFILE(1) TG_USB_POWER TG_OUT_BLE TG_BOOT>; bindings = <&none>, <&text 1>; };
     };
 
     // 文の表（自作モジュール lalapad/ の zmk,texts）。&text 番号 で、ここに書いた文を送る。番号は、書いた順に 0 から
@@ -191,6 +208,8 @@
     //      name { steps = <TX_ALT(0x9085) TX_ALT(0x91BA)>; };        // 「水村」
     texts {
         compatible = "zmk,texts";
+        cut { steps = <HOME RET TX_REP(3) SPACE LEFT>; };
+        mixed { steps = <TX_ALT(0x9085) TX_ALT(0x91BA) TX_WAIT(50) TX_KANA(KN_KA) TX_KANJI(1) LS(UP) LC(S)>; ime; };
         alt-code = <&alt>;
     };
 
