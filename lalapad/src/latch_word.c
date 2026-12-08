@@ -98,13 +98,19 @@ struct latch_word_rule {
 #define WR_EXIT_OK(node, prop, i) &&(DT_PROP_BY_IDX(node, prop, i) < ZMK_KEYMAP_LAYERS_LEN)
 #define WR_POSITION_OK(node, prop, i) &&(DT_PROP_BY_IDX(node, prop, i) < ZMK_KEYMAP_LEN)
 
-/* 対象の一覧の数と、番号 t の対象がオンとオフの組（bindings に 2 つ）か */
+/* 対象の一覧の数と、オンとオフの組（bindings に 2 つ）の対象の番号のビット。行ごとのマクロ（DT_FOREACH_CHILD の中）
+ * からは DT_FOREACH_CHILD を重ねて使えないので、先に定数にしておく */
 #define WR_COUNT_ONE(child) +1
-#define WR_TARGETS_LEN (0 DT_FOREACH_CHILD(LATCH_TARGETS_NODE, WR_COUNT_ONE))
-#define WR_CHILD_IS_PAIR(child)                                                                    \
-    COND_CODE_1(DT_NODE_HAS_PROP(child, bindings), (DT_PROP_LEN(child, bindings) == 2), (0))
-#define WR_PAIR_ONE(child, t) +(DT_NODE_CHILD_IDX(child) == (t) && WR_CHILD_IS_PAIR(child))
-#define WR_TARGET_IS_PAIR(t) (0 DT_FOREACH_CHILD_VARGS(LATCH_TARGETS_NODE, WR_PAIR_ONE, t))
+#define WR_CHILD_IS_PAIR(child)                                                                        COND_CODE_1(DT_NODE_HAS_PROP(child, bindings), (DT_PROP_LEN(child, bindings) == 2), (0))
+#define WR_PAIR_BIT(child) | (WR_CHILD_IS_PAIR(child) << DT_NODE_CHILD_IDX(child))
+enum {
+    WR_TARGETS_LEN = (0 DT_FOREACH_CHILD(LATCH_TARGETS_NODE, WR_COUNT_ONE)),
+};
+BUILD_ASSERT(WR_TARGETS_LEN <= 31, "word rule: up to 31 latch targets");
+enum {
+    WR_PAIR_TARGETS = (0 DT_FOREACH_CHILD(LATCH_TARGETS_NODE, WR_PAIR_BIT)),
+};
+#define WR_TARGET_IS_PAIR(t) ((t) < WR_TARGETS_LEN && ((WR_PAIR_TARGETS >> ((t) & 31)) & 1))
 
 #define WR_DATA(node)                                                                              \
     BUILD_ASSERT(DT_PROP_LEN(node, target) == 2,                                                   \
