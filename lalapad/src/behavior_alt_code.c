@@ -115,8 +115,8 @@
 #include "kana_output.h"
 #include "kanji_chord.h"
 #include "alt_code.h"
+#include "latch.h"
 #include "mod_mask.h"
-#include "word_layer.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
@@ -751,7 +751,7 @@ static int enqueue_press(const struct behavior_alt_code_config *cfg,
     // Num Word などを終える（送る Alt とテンキーの数字では終わらないため。「3時」のように打ったら、元のレイヤーに
     // 戻す）。押下を受け付けて並べられたときだけ（受け付けなかった押下では、レイヤーをそのままにする。
     // 並べた後に、Alt・Win が押されていたり接続先が変わったりして送らずに捨てた場合は、もう終えている）
-    word_layer_finish_all();
+    latch_end_words();
     return 0;
 }
 

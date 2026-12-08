@@ -45,11 +45,6 @@ config ZMK_BEHAVIOR_LAYER_LOCK
     default y
     depends on LALAPAD_CENTRAL && DT_HAS_ZMK_BEHAVIOR_LAYER_LOCK_ENABLED
 
-config ZMK_BEHAVIOR_WORD_LAYER
-    bool "Word layer behavior (zmk,behavior-word-layer)"
-    default y
-    depends on LALAPAD_CENTRAL && DT_HAS_ZMK_BEHAVIOR_WORD_LAYER_ENABLED
-
 config ZMK_BEHAVIOR_CARRY
     bool "Keep a modifier held while tapping a key (zmk,behavior-carry)"
     default y
