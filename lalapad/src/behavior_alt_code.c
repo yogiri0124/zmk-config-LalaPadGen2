@@ -347,33 +347,30 @@ static int explicit_mod_index(const struct zmk_keycode_state_changed *ev) {
 }
 
 uint8_t alt_code_explicit_mods(void) {
-    uint8_t mods = zmk_hid_get_explicit_mods();
-    // 預かっている修飾キーの「押す」「離す」を、PC 側で押されている数（held）に足して、通し終えたときの状態にする。
-    // 預かっている入力に出てこない修飾キーは、ZMK の状態のまま
-    int16_t delta[8] = {0};
-    bool touched[8] = {false};
+    // ほかから届いた修飾キーの入力だけで数える: PC へ通した分（held）に、預かっている「押す」「離す」を足す。
+    // ZMK の状態（zmk_hid_get_explicit_mods）は使わない（自分が送っている Alt が入っていて、押していない Alt を
+    // 押していることにしてしまう。自分のキー入力は、held にも預かった入力にも入らない）
+    int16_t count[8] = {0};
     k_spinlock_key_t key = k_spin_lock(&capture_lock);
-    for (size_t i = 0; i < captured_count; i++) {
-        const struct zmk_keycode_state_changed *c =
-            &captured[(captured_head + i) % MAX_CAPTURED].data;
-        const int m = explicit_mod_index(c);
-        if (m >= 0) {
-            delta[m] += c->state ? 1 : -1;
-            touched[m] = true;
+    for (size_t i = 0; i < ARRAY_SIZE(held); i++) {
+        if (held[i].count > 0 && held[i].usage_page == HID_USAGE_KEY &&
+            held[i].keycode >= HID_USAGE_KEY_KEYBOARD_LEFTCONTROL &&
+            held[i].keycode <= HID_USAGE_KEY_KEYBOARD_RIGHT_GUI) {
+            count[held[i].keycode - HID_USAGE_KEY_KEYBOARD_LEFTCONTROL] += held[i].count;
         }
     }
-    for (int m = 0; m < 8; m++) {
-        if (!touched[m]) {
-            continue;
+    for (size_t i = 0; i < captured_count; i++) {
+        const int m = explicit_mod_index(&captured[(captured_head + i) % MAX_CAPTURED].data);
+        if (m >= 0) {
+            count[m] += captured[(captured_head + i) % MAX_CAPTURED].data.state ? 1 : -1;
         }
-        const struct zmk_keycode_state_changed probe = {
-            .usage_page = HID_USAGE_KEY,
-            .keycode = HID_USAGE_KEY_KEYBOARD_LEFTCONTROL + m,
-        };
-        const struct key_count *k = find_held(&probe);
-        WRITE_BIT(mods, m, (k != NULL ? k->count : 0) + delta[m] > 0);
     }
     k_spin_unlock(&capture_lock, key);
+
+    uint8_t mods = 0;
+    for (int m = 0; m < 8; m++) {
+        WRITE_BIT(mods, m, count[m] > 0);
+    }
     return mods;
 }
 

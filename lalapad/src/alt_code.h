@@ -38,9 +38,10 @@ bool alt_code_is_sending(void);
  * （固定の behavior の「次のキーまで」が使う。「離す」を送る前後で on・off にする。システムワークキューから呼ぶ） */
 void alt_code_keep_release_order(bool on);
 /* 押している修飾キー（MOD_LSFT などの組み合わせ。キーにつけた修飾キーは入らない）。ZMK の
- * zmk_hid_get_explicit_mods に、Alt コードが預かっていてまだ通していない修飾キーの「押す」「離す」を足したもの
- * （預かった入力を通し終えたときの状態）。押したときの修飾キーで動きを決めるもの（&morph・履歴）は、これを見る
- * （送っている間に押した Shift も、押したものとして扱う）。どのスレッドから呼んでもよい */
+ * zmk_hid_get_explicit_mods との違い: Alt コードが自分で送っている Alt は入らず、預かっていてまだ通していない
+ * 修飾キーの「押す」「離す」は入る（預かった入力を通し終えたときの、使う人が押している状態）。
+ * 押したときの修飾キーで動きを決めるもの（&morph・履歴）は、これを見る（送っている間に押した Shift も、押したものと
+ * して扱い、送っている Alt は、押していないものとして扱う）。どのスレッドから呼んでもよい */
 uint8_t alt_code_explicit_mods(void);
 #else
 static inline uint8_t alt_code_explicit_mods(void) { return zmk_hid_get_explicit_mods(); }
