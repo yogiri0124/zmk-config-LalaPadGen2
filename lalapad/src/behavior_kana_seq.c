@@ -1,8 +1,12 @@
 /*
- * 決まった打鍵の列を送る behavior（zmk,behavior-kana-seq、引数なし）。
+ * 打鍵の列を送る behavior（zmk,behavior-kana-seq、引数 2 つ: 打鍵を 3 つずつ詰めた値）。
  *
- * 送る打鍵は keymap 側の keys に書く（例: keys = <Z EQUAL>;）。記号やカッコのキーを足すたびに
- * このモジュールのプログラムを書き換えなくて済むようにするためのもの。
+ * 送る打鍵は割り当てのときに引数で選ぶ（記号やカッコごとにキーを定義しない）。引数 1 つに打鍵を 3 つまで、
+ * 合わせて 6 つまで詰める（dt-bindings/lalapad/seq.h の SQ(a, b, c)。使わないところは 0）:
+ *   &seq_ime SQ(COMMA, 0, 0) 0                「、」
+ *   &seq_ime SQ(Z, DOT, Z) SQ(DOT, 0, 0)       「……」
+ *   &seq_ime SQ(LBKT, RBKT, LEFT) 0            「」と打って、カーソルを中に
+ * 詰められるのは、キーボードのキー（HID のキーボードのページ）と、その左 Shift つき（LS(N1) など）。
  *
  * ZMK 標準のマクロ（zmk,behavior-macro）との違いは、&kana_key と同じ送り方をすること:
  * - かな配列モードの解除処理中に押されたら、送らずに捨てる（IME オフの後に打鍵が出ないように）。
@@ -10,7 +14,7 @@
  *   「押す」だけ登録できたキーは、必ず離す（kana_output.c の再試行）。
  * - かなと同じ送信キューに並ぶので、直前に打ったかなを追い越さない。
  * - 送る間は、押している Shift・Ctrl（&sk の Shift も）を隠す（Shift を押したままでも ← で文字を
- *   選択しないように。keys に書いた LS(N1) などの修飾は隠さない。Alt・Win は隠さない）。
+ *   選択しないように。引数に詰めた LS(N1) などの Shift は隠さない。Alt・Win は隠さない）。
  *
  * かな配列モードでないときも使える（かなのレイヤーと、ほかのレイヤーに、同じキーを置ける）。
  * IME オン（LANGUAGE_1）を打鍵の前に送るのは次のとき:
@@ -27,13 +31,20 @@
 
 #include <zmk/behavior.h>
 
+#include <dt-bindings/zmk/hid_usage_pages.h>
+#include <dt-bindings/zmk/keys.h>
+#include <dt-bindings/zmk/modifiers.h>
+
+#include <dt-bindings/lalapad/seq.h>
+
 #include "kana_output.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
+/* 1 回に送る打鍵の数の上限（引数 2 つに 3 つずつ） */
+#define SEQ_MAX_KEYS (2 * SQ_KEYS_PER_PARAM)
+
 struct behavior_kana_seq_config {
-    const uint32_t *keys;
-    size_t keys_len;
     uint32_t tap_ms;
     uint32_t wait_ms;
     uint32_t ime_resync_ms;
@@ -65,9 +76,32 @@ static int on_kana_seq_binding_pressed(struct zmk_behavior_binding *binding,
         ime_on = true;
     }
 
+    // 引数に詰めた打鍵を取り出す（0 のところは飛ばす）
+    uint32_t keys[SEQ_MAX_KEYS];
+    size_t keys_len = 0;
+    const uint32_t params[] = {binding->param1, binding->param2};
+    for (size_t p = 0; p < ARRAY_SIZE(params); p++) {
+        for (int i = 0; i < SQ_KEYS_PER_PARAM; i++) {
+            const uint32_t packed = (params[p] >> (i * SQ_KEY_BITS)) & SQ_KEY_MASK;
+            if (packed == 0) {
+                continue;
+            }
+            const uint32_t id = packed & 0xFF;
+            uint32_t key = ZMK_HID_USAGE(HID_USAGE_KEY, id);
+            if (packed & SQ_KEY_SHIFT) {
+                key = LS(key);
+            }
+            keys[keys_len++] = key;
+        }
+    }
+    if (keys_len == 0) {
+        LOG_WRN("Key sequence: no keys");
+        return ZMK_BEHAVIOR_OPAQUE;
+    }
+
     // IME オンを登録できなかったとき（または「離す」を再試行中）は、順番を守るため打鍵は送らない
-    const int ret = kana_output_send_keys(&event, cfg->keys, cfg->keys_len, cfg->tap_ms,
-                                          cfg->wait_ms, ime_on, resync_ms);
+    const int ret = kana_output_send_keys(&event, keys, keys_len, cfg->tap_ms, cfg->wait_ms,
+                                          ime_on, resync_ms);
     if (ret < 0) {
         // -EBUSY / -ENOSPC: その打鍵から先は登録していない。-EAGAIN: 「離す」は自動で再試行される。
         // いずれも残りは送っていない（順番が崩れないように）
@@ -85,21 +119,13 @@ static int on_kana_seq_binding_released(struct zmk_behavior_binding *binding,
 static const struct behavior_driver_api behavior_kana_seq_driver_api = {
     .binding_pressed = on_kana_seq_binding_pressed,
     .binding_released = on_kana_seq_binding_released,
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-    // 引数なしの behavior として ZMK Studio から割り当てられるようにする
-    .get_parameter_metadata = zmk_behavior_get_empty_param_metadata,
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
 };
 
 #define KANA_SEQ_INST(n)                                                                           \
     KANA_CHECK_MS(n, tap_ms, 10000)                                                                \
     KANA_CHECK_MS(n, wait_ms, 10000)                                                               \
     KANA_CHECK_MS(n, ime_resync_ms, 60000)                                                         \
-    BUILD_ASSERT(DT_INST_PROP_LEN(n, keys) > 0, "kana seq: keys must not be empty");               \
-    static const uint32_t behavior_kana_seq_keys_##n[] = DT_INST_PROP(n, keys);                    \
     static const struct behavior_kana_seq_config behavior_kana_seq_config_##n = {                 \
-        .keys = behavior_kana_seq_keys_##n,                                                        \
-        .keys_len = DT_INST_PROP_LEN(n, keys),                                                     \
         .tap_ms = DT_INST_PROP(n, tap_ms),                                                         \
         .wait_ms = DT_INST_PROP(n, wait_ms),                                                       \
         .ime_resync_ms = DT_INST_PROP(n, ime_resync_ms),                                           \

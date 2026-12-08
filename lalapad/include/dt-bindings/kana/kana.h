@@ -7,7 +7,7 @@
  *   KN_ : かな（清音・濁音・半濁音・小書き）
  *   KE_ : 編集用のキー（スペース・エンター・バックスペース・Esc・Tab）
  * 記号（、。ー…！？「」（）― など）は、keymap で定義する zmk,behavior-kana-seq のキー
- * （ks_touten・sym_ellipsis・pair_kagi など）で送る。記号を足すときは、keymap に書き足すだけでよい。
+ * （&seq_ime・&seq）で送る。送る打鍵は、割り当てのときに引数で選ぶ。
  */
 
 #pragma once
