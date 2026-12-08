@@ -113,7 +113,8 @@ struct tp_mode {
     }
 
 /* 表を作るマクロ（tp_keys.h）が中で DT_FOREACH_CHILD・DT_FOREACH_CHILD_VARGS を使うので、外側は別の形の
- * マクロで回す（同じマクロは入れ子にできない）。子ノードに status は書かないので、回る順番と数は同じ */
+ * マクロで回す（同じマクロは入れ子にできない。この中では、ZMK_KEYMAP_LAYERS_LEN のように
+ * DT_FOREACH_CHILD_STATUS_OKAY で数えるマクロも使えない）。子ノードに status は書かないので、回る順番と数は同じ */
 DT_FOREACH_CHILD_STATUS_OKAY(TP_MODES_NODE, TP_MODE_DEFINE)
 
 static const struct tp_mode modes[] = {DT_FOREACH_CHILD_SEP(TP_MODES_NODE, TP_MODE_ENTRY, (, ))};

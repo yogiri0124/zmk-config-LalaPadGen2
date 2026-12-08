@@ -61,7 +61,8 @@
  * param-is-state-layer を付けた対象（param-bindings の対象）は、割り当ての引数のレイヤーを、オンの印として使う
  * （レイヤーの固定 &lyr_hold: 固定するレイヤー）: ほかのモジュールにオフにされたら（そのレイヤーが解除されたら。
  * かなモードを抜けると、かなのレイヤーの固定はやめる）、中のキーに「離した」を送って状態をオフに戻す。
- * 「押した」を送ってもレイヤーが有効にならなかったとき（固定できないレイヤー）も、同じようにオフに戻す。
+ * 中のキーの「押した」がエラーを返したとき（固定できないレイヤー。Default など）は、どの対象でも、オンに
+ * ならなかったものとして、状態をオフのままにする（「離した」は送らない）。
  * こちらは、ほかの操作でレイヤーが有効になっていても、オフとして扱う（&mo やオートマウスレイヤーで有効な
  * レイヤーを、その上から固定できる）。
  *
@@ -221,8 +222,8 @@ static struct latch_slot *alloc_slot(const struct zmk_behavior_binding *binding)
 }
 
 /* 中のキーに送る。on: オンにする（押している間だけ効くキーは「押した」、組はオンのキーを 1 回）。
- * on でなければ、やめる（「離した」、組はオフのキーを 1 回） */
-static void invoke(struct latch_slot *slot, bool on, int64_t timestamp) {
+ * on でなければ、やめる（「離した」、組はオフのキーを 1 回）。中のキーが返したエラー（なければ 0 以上）を返す */
+static int invoke(struct latch_slot *slot, bool on, int64_t timestamp) {
     struct zmk_behavior_binding_event event = slot->event;
     event.timestamp = timestamp;
     slot->busy = true;
@@ -248,6 +249,7 @@ static void invoke(struct latch_slot *slot, bool on, int64_t timestamp) {
         LOG_WRN("Latch: failed to turn %s %s (err %d)", on ? "on" : "off",
                 slot->binding.behavior_dev, err);
     }
+    return err;
 }
 
 static void set_off(struct latch_slot *slot, int64_t timestamp) {
@@ -298,7 +300,14 @@ static struct latch_slot *set_on(const struct latch_target *target,
 #if LATCH_WATCH_CLICKS
     put_mark(LATCH_MARK_ARMED, slot->arm_seq);
 #endif
-    invoke(slot, true, event->timestamp);
+    if (invoke(slot, true, event->timestamp) < 0) {
+        // 中のキーがオンにするのを断った（固定できないレイヤーなど）: オンにならなかった（状態はオフのまま。
+        // 「押した」が受け付けられていないので、「離した」は送らない）
+        slot->state = STATE_OFF;
+        slot->end_after_invoke = false;
+        slot->used = false;
+        return NULL;
+    }
     if (slot->state_layer >= 0 && !state_layer_active(slot->state_layer)) {
         // オンにしても、オンの印のレイヤーが有効にならなかった: オンにならなかった（状態はオフのまま）
         slot->end_after_invoke = false;

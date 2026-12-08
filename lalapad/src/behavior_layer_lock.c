@@ -9,7 +9,8 @@
  * ふつうは、固定のキーの対象にして使う（zmk,latch-targets に param-bindings = <&lyr_hold>; と param-is-state-layer を
  * 書いた対象 LT_LAYER。&lock LT_LAYER MOUSE_LAYER で押すたびに固定する／やめる。&on・&off・&once でも使える）。
  * 一番下のレイヤー（Default）と、conditional_layers が有効・解除するレイヤー（then-layer。数字＋記号でなる
- * システムレイヤーなど）は固定しない（条件で解除されるたびに有効にし直すと、条件の評価と取り合いになるため）。
+ * システムレイヤーなど）は固定しない（条件で解除されるたびに有効にし直すと、条件の評価と取り合いになるため。
+ * 押したときにエラーを返すので、固定のキーは、オンにならなかったものとして扱う）。
  * 固定は、レイヤーごとに 1 つ（押している数は数えない。同じレイヤーを 2 つのキーで押していても、先に離した
  * ところでやめる。固定のキーは、同じレイヤーの状態を 1 つにまとめて持つので、重ならない）。
  * ほかのモジュールが固定をやめさせたとき（かなモードを抜けるときの layer_lock_forget、固定をすべてやめるキーの
@@ -20,6 +21,8 @@
  */
 
 #define DT_DRV_COMPAT zmk_behavior_layer_lock
+
+#include <errno.h>
 
 #include <zephyr/device.h>
 #include <zephyr/logging/log.h>
@@ -86,8 +89,9 @@ static int on_layer_lock_binding_pressed(struct zmk_behavior_binding *binding,
     const uint32_t layer = binding->param1;
     if (layer >= MIN(32, ZMK_KEYMAP_LAYERS_LEN) || layer == zmk_keymap_layer_default() ||
         (conditional_layers & BIT(layer))) {
+        // 固定しなかったことを、呼んだ側（固定のキー）に知らせる（オンになったものとして覚えないように）
         LOG_DBG("Layer %d cannot be locked", layer);
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -ENOTSUP;
     }
     atomic_or(&locked, BIT(layer));
     zmk_keymap_layer_activate(layer);

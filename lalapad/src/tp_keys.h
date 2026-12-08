@@ -112,8 +112,12 @@ static inline void tp_keys_mode_released(const struct tp_keys_mode *mode,
     COND_CODE_1(DT_NODE_HAS_PROP(node, side_prop), (DT_PROP_LEN(node, side_prop)),                 \
                 (DT_PROP_LEN_OR(node, bindings, 0)))
 
+/* レイヤーの数。ZMK_KEYMAP_LAYERS_LEN は子ノードを回すマクロで数えるので、表を作るマクロ（子ノードを回す
+ * マクロの中で使う）の中に直接書くと、同じマクロの入れ子になって展開されない。先に定数にしておく */
+enum { TP_KEYS_LAYERS_LEN = ZMK_KEYMAP_LAYERS_LEN };
+
 #define TP_KEYS_CHECK_LAYER(node, prop, idx)                                                       \
-    BUILD_ASSERT(DT_PROP_BY_IDX(node, prop, idx) < ZMK_KEYMAP_LAYERS_LEN,                          \
+    BUILD_ASSERT(DT_PROP_BY_IDX(node, prop, idx) < TP_KEYS_LAYERS_LEN,                             \
                  "tp-modes: a table's layers is out of range");
 
 /* 表の子ノード 1 つ分の配列と確認（num は 1 つの側の数） */
