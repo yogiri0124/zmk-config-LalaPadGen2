@@ -300,6 +300,9 @@
         // 戻さない（ignore-modifiers）。ほかの操作（20＋21 のコンボの &to など）で数字レイヤーが解除されたら、こちらも終わる。
         // 記号レイヤー（38）を押したら終える（exit-layers）: 数字レイヤーと記号レイヤーが同時に有効になると
         // システムレイヤー（bootloader・BT_CLR など）になるため。Num Word の間に 38 を押すと、記号レイヤーになる。
+        // 続けるキーは、キーの位置の番号でも決められる（continue-positions = <位置の番号 …>;。位置だけを書いた定義は、
+        // 並べていない位置のキーを押した瞬間に戻り、そのキーは戻った先のレイヤーのキーとして出る。キーコードの条件と
+        // 両方を書くと、並べた位置のキーは続け、ほかのキーは出たキーコードで決める。今は書いていない）。
         // 使い方: &num_word SECONDARY_LAYER
         num_word: num_word {
             compatible = "zmk,behavior-word-layer";
@@ -334,11 +337,11 @@
             compatible = "zmk,behavior-hold-tap";
             #binding-cells = <2>;
             flavor = "tap-preferred";
-            tapping-term-ms = <350>;
+            tapping-term-ms = <200>;
             quick-tap-ms = <200>;
-            // require-prior-idle-ms（以前は 125）は外した。直前の打鍵から 125ms 以内に押すと、長押ししても
-            // Shift にならず、押したままのタップとして rrrr と連続入力になったため。戻すときは次の行を足す
-            //   require-prior-idle-ms = <125>;
+            // 元のファームウェアと同じ設定（200ms・require-prior-idle 125）。直前の打鍵から 125ms 以内に押すと、
+            // 長押ししても Shift などにならず、押したままのタップとして rrrr と連続入力になる
+            require-prior-idle-ms = <125>;
             bindings = <&kp>, <&kp>;
         };
         mt3: mt3 {
