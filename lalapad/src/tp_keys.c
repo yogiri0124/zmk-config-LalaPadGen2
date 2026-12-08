@@ -60,7 +60,9 @@
  *   ジェスチャー・離した後の慣性・区画）。触れ方の始まりで決めるので、先に触れていた指は、後から打鍵しても止まらない
  *   （触れたままキーを押す操作はそのまま使える）。修飾キー・レイヤーのキー・モードのキー・マウスのボタンは打鍵に
  *   数えない（Ctrl を押しながらのクリック・スクロール、モードのキーを押しながらの操作のため）。トラックパッド由来の
- *   キー（タップ・ジェスチャーの位置 POS_TP_*、ここから送るキー）も数えない。
+ *   キー（タップ・ジェスチャーの位置 POS_TP_*、ここから送るキー）と、Alt コードの送信が自分で送るキーも数えない。
+ *   打鍵の記録は typing_activity.c（Alt コードが送っている間に預かるキーも、押した時点で数えるために、
+ *   Alt コードの listener より前に置いてある）。
  *   「触れた」が届かないトラックパッドでは、触れ方が分からないので、入力ごとに、直前の打鍵からの時間で捨てる。
  *
  * 入力処理は入力スレッドで呼ばれる。behavior はシステムワークキューで呼ぶ（自作の behavior は状態を
@@ -85,13 +87,11 @@
 
 #include <zmk/behavior.h>
 #include <zmk/event_manager.h>
-#include <zmk/events/keycode_state_changed.h>
 #include <zmk/events/layer_state_changed.h>
 #include <zmk/events/position_state_changed.h>
 #include <zmk/keymap.h>
 
 #include <dt-bindings/lalapad/tp_keys.h>
-#include <dt-bindings/zmk/hid_usage_pages.h>
 
 #include "cursor_slow.h"
 #include "kana_output.h"
@@ -100,6 +100,7 @@
 #include "split_link.h"
 #include "tp_keys.h"
 #include "tp_positions.h"
+#include "typing_activity.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
@@ -416,18 +417,9 @@ static bool finish_stroke(struct slot *s) {
 static struct action current;
 static bool current_pressed;
 
-/* 打鍵中の誤タッチ: 最後に打鍵した時刻（k_uptime_get_32）と、打鍵したことがあるか。入力スレッドからも読む */
-static atomic_t typing_last_ms;
-static atomic_t typing_seen;
-/* ここから behavior を呼んでいる間か、最後に押されたキー位置がトラックパッド由来か（どちらもシステムワークキュー） */
-static bool invoking;
-static bool last_press_from_tp;
-
+/* 打鍵中の誤タッチ: 打鍵してから TYPING_IGNORE_MS のうちか（打鍵の記録は typing_activity.c。入力スレッドからも呼ぶ） */
 static bool typing_recent(void) {
-    if (TYPING_IGNORE_MS == 0 || !atomic_get(&typing_seen)) {
-        return false;
-    }
-    return k_uptime_get_32() - (uint32_t)atomic_get(&typing_last_ms) < TYPING_IGNORE_MS;
+    return TYPING_IGNORE_MS != 0 && typing_activity_within(TYPING_IGNORE_MS);
 }
 
 static void invoke(const struct action *a, bool pressed) {
@@ -445,9 +437,9 @@ static void invoke(const struct action *a, bool pressed) {
         kana_output_pointer_used();
     }
     // ここから送るキーは、打鍵に数えない（すぐに出るキーコードだけ見分けられる。マクロなど、後から出る分は数える）
-    invoking = true;
+    typing_activity_exclude(true);
     zmk_behavior_invoke_binding(a->binding, event, pressed);
-    invoking = false;
+    typing_activity_exclude(false);
 }
 
 /* 送ってよい次の分を取り出す。なければ false */
@@ -579,23 +571,6 @@ void tp_keys_mode_released(const struct tp_keys_mode *mode,
 
 /* レイヤーが解除されたら、そのレイヤーで押したモードを終える（描きかけの一筆書きは捨てる。システムワークキュー） */
 static int tp_keys_layer_listener(const zmk_event_t *eh) {
-    const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
-    if (pos != NULL) {
-        if (pos->state) {
-            last_press_from_tp = pos->position >= POS_TP_FIRST && pos->position <= POS_TP_LAST;
-        }
-        return ZMK_EV_EVENT_BUBBLE;
-    }
-    const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
-    if (kc != NULL) {
-        // 打鍵: キーボードのキーコードの「押す」（修飾キーと、トラックパッド由来のものは除く）
-        if (kc->state && kc->usage_page == HID_USAGE_KEY && (kc->keycode < 0xE0 || kc->keycode > 0xE7) &&
-            !invoking && !last_press_from_tp) {
-            atomic_set(&typing_last_ms, (atomic_val_t)k_uptime_get_32());
-            atomic_set(&typing_seen, 1);
-        }
-        return ZMK_EV_EVENT_BUBBLE;
-    }
     const struct zmk_layer_state_changed *ev = as_zmk_layer_state_changed(eh);
     if (ev == NULL || ev->state) {
         return ZMK_EV_EVENT_BUBBLE;
@@ -620,8 +595,6 @@ static int tp_keys_layer_listener(const zmk_event_t *eh) {
 
 ZMK_LISTENER(tp_keys, tp_keys_layer_listener);
 ZMK_SUBSCRIPTION(tp_keys, zmk_layer_state_changed);
-ZMK_SUBSCRIPTION(tp_keys, zmk_position_state_changed);
-ZMK_SUBSCRIPTION(tp_keys, zmk_keycode_state_changed);
 
 /* ---- 入力処理（入力スレッド。以下もロックを取った状態で呼ぶ） ---- */
 

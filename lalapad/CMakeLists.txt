@@ -17,6 +17,9 @@ target_sources_ifdef(CONFIG_ZMK_POSITION_RELAY app PRIVATE src/position_relay.c)
 # リーダーキー（&leader）は、中継のすぐ後に足す: 始まっている間のキー位置の出来事を、ほかのモジュール（と ZMK 本体）に
 # 渡さずに受け取るため
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_LEADER app PRIVATE src/behavior_leader.c)
+# 打鍵の記録（tp_keys の「打鍵中の誤タッチ」が使う）は、キーコードを預かる listener（Alt コード・キーの固定）より前に
+# 足す: 預けられて後から通し直される入力も、押した時点で 1 回だけ数えるため
+target_sources_ifdef(CONFIG_ZMK_TP_KEYS app PRIVATE src/typing_activity.c)
 if(CONFIG_ZMK_BEHAVIOR_KANA)
   target_sources(app PRIVATE
     src/kana_output.c
@@ -92,3 +95,14 @@ target_sources_ifdef(CONFIG_ZMK_LAYER_IDS app PRIVATE src/layer_ids.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM app PRIVATE src/key_stream.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM_USB app PRIVATE src/key_stream_usb.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM_BLE app PRIVATE src/key_stream_ble.c)
+
+# Num Word の、キーマップの後ろの listener: キーマップが割り当てを選び終えたキーを、選ばれた順に受け取る。
+# listener はリンクの順に呼ばれ、app に足したファイルは ZMK 本体（コンボ・hold-tap・キーマップ）より前に並ぶので、
+# これだけは別のライブラリにして、app より後ろにリンクする。キーマップの listener より後ろに並んだことは、
+# リンクのときに確かめる（src/word_layer_tail.ld。並びが違えばビルドが失敗する）
+if(CONFIG_ZMK_BEHAVIOR_WORD_LAYER)
+  zephyr_library_named(lalapad_word_layer_tail)
+  zephyr_library_sources(src/word_layer_tail.c)
+  zephyr_library_include_directories(${APPLICATION_SOURCE_DIR}/include)
+  zephyr_linker_sources(SECTIONS src/word_layer_tail.ld)
+endif()
