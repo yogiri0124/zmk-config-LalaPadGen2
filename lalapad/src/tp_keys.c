@@ -46,8 +46,8 @@
  *   届かなかったとみなして、新しい組にする。
  * - 2 本指のピンチ（BTN_7 と Ctrl＋ホイール）は考えていない（ドライバの設定でピンチを無効にしてある）。
  *
- * - 区画（zmk,tp-zones。一覧は tp_zones.c）: ドライバが触れ始めに 1 回送る位置（INPUT_EV_ABS / INPUT_ABS_MISC。
- *   CONFIG_INPUT_IQS9151_REPORT_TOUCH_POSITION。「触れた」の直前に届く）が区画の中なら、その触れ方の間だけ、
+ * - 区画（zmk,tp-zones。一覧は tp_zones.c）: ドライバが触れ始めに 1 回送る位置（INPUT_EV_ABS の INPUT_ABS_X、続けて
+ *   INPUT_ABS_Y。千分率。CONFIG_INPUT_IQS9151_REPORT_TOUCH_POSITION。「触れた」の直前に届く）が区画の中なら、その触れ方の間だけ、
  *   区画のモードを、そのトラックパッドだけで押しているのと同じにする（キーで押したモードより後に押した扱いなので、
  *   区画のモードが働く）。指を離したら、モードのキーを離したのと同じ（低速・スナップも戻す）。
  *   区画は、次に触れるまで覚えておき、その間に届くタップ・ジェスチャー（ドライバは、指を離した後にタップを送る）を、
@@ -176,6 +176,9 @@ struct slot {
     const struct tp_keys_zone *zone;
     /* 位置が届いて、まだ「触れた」が届いていない（次の「触れた」は、この位置の触れ方） */
     bool zone_fresh;
+    /* 位置の X が届いて、Y を待っている（Y が届いたら、触れ始めの位置が決まる） */
+    bool pos_x_valid;
+    uint16_t pos_x;
     /* 区画のモードを働かせている（指を離すまで）。zone_seq は、押したことにしたモードの seq（キーを送らないモードは 0） */
     bool zone_on;
     uint32_t zone_seq;
@@ -932,6 +935,8 @@ static bool handle_key(struct slot *s, const struct input_event *event, bool *qu
                 s->zone = NULL;
             }
             s->zone_fresh = false;
+            // Y が届かなかった X を、次の触れ方に持ち越さない
+            s->pos_x_valid = false;
             // 打鍵中の誤タッチ: 触れ方の始まりで決める（位置が先に届いていれば、そこで決めてある）
             if (!s->reject_fresh) {
                 s->rejected = typing_recent();
@@ -996,7 +1001,9 @@ static bool handle_key(struct slot *s, const struct input_event *event, bool *qu
 static int tp_keys_handle_event(const struct device *dev, struct input_event *event,
                                 uint32_t param1, uint32_t param2,
                                 struct zmk_input_processor_state *state) {
-    const bool is_position = event->type == INPUT_EV_ABS && event->code == INPUT_ABS_MISC;
+    // 触れ始めの位置（X、続けて Y）。ほかの INPUT_EV_ABS は、このトラックパッドからは届かない
+    const bool is_position = event->type == INPUT_EV_ABS &&
+                             (event->code == INPUT_ABS_X || event->code == INPUT_ABS_Y);
     if (event->type != INPUT_EV_KEY && event->type != INPUT_EV_REL && !is_position) {
         return ZMK_INPUT_PROC_CONTINUE;
     }
@@ -1006,8 +1013,12 @@ static int tp_keys_handle_event(const struct device *dev, struct input_event *ev
     k_spinlock_key_t key = k_spin_lock(&lock);
     struct slot *s = find_slot(event->dev);
     if (is_position) {
-        // 触れ始めの位置（値は (x << 16) | y、千分率）。見たあと常に止める
-        if (s != NULL) {
+        // 見たあと常に止める。X は覚えておき、Y が届いたら位置が決まる（X のない Y は、位置なしとして捨てる）
+        if (s != NULL && event->code == INPUT_ABS_X) {
+            s->pos_x = (uint16_t)CLAMP(event->value, 0, 1000);
+            s->pos_x_valid = true;
+        } else if (s != NULL && s->pos_x_valid) {
+            s->pos_x_valid = false;
             s->rejected = typing_recent();
             s->reject_fresh = true;
             if (s->rejected) {
@@ -1015,7 +1026,7 @@ static int tp_keys_handle_event(const struct device *dev, struct input_event *ev
                 zone_end(s);
                 s->zone = NULL;
             } else {
-                zone_begin(s, (uint16_t)((uint32_t)event->value >> 16), (uint16_t)event->value);
+                zone_begin(s, s->pos_x, (uint16_t)CLAMP(event->value, 0, 1000));
             }
         }
         drop = true;
@@ -1086,6 +1097,7 @@ static void tp_keys_split_disconnected(struct bt_conn *conn, uint8_t reason) {
         zone_end(s);
         s->zone = NULL;
         s->zone_fresh = false;
+        s->pos_x_valid = false;
         s->rejected = false;
         s->reject_fresh = false;
         s->touch_known = true;

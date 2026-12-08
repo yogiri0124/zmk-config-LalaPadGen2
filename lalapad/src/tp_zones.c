@@ -81,7 +81,7 @@ struct tp_zone_entry {
 
 DT_FOREACH_CHILD(TP_ZONES_NODE, TP_ZONE_DEFINE)
 
-static struct tp_zone_entry zones[] = {DT_FOREACH_CHILD(TP_ZONES_NODE, TP_ZONE_ENTRY){0}};
+static struct tp_zone_entry zones[] = {DT_FOREACH_CHILD(TP_ZONES_NODE, TP_ZONE_ENTRY){{0}}};
 
 #define TP_ZONE_COUNT (ARRAY_SIZE(zones) - 1)
 

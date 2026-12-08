@@ -41,7 +41,7 @@
 
 | モジュール | 用途 |
 | --- | --- |
-| [yogiri0124/zmk-driver-iqs9151](https://github.com/yogiri0124/zmk-driver-iqs9151) `v1.0.0-lalapad-touch.2` | トラックパッドのドライバ。ShiniNet 版 v1.0.0 に「指が触れている／離れた」の通知と、触れ始めの位置の通知を足した複製 |
+| [yogiri0124/zmk-driver-iqs9151](https://github.com/yogiri0124/zmk-driver-iqs9151) `v1.0.0-lalapad-touch.3` | トラックパッドのドライバ。ShiniNet 版 v1.0.0 に「指が触れている／離れた」の通知と、触れ始めの位置の通知を足した複製 |
 | [kot149/zmk-scroll-snap](https://github.com/kot149/zmk-scroll-snap) | スクロールを縦か横にそろえる |
 | [caksoylar/zmk-rgbled-widget](https://github.com/caksoylar/zmk-rgbled-widget)、[ShiniNet/zmk-easy-charge-indicator](https://github.com/ShiniNet/zmk-easy-charge-indicator) | LED の表示（元と同じ） |
 | `lalapad/`（このリポジトリの自作） | かな入力、オートマウスレイヤー、記号キーなど |
