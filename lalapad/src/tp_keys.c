@@ -213,6 +213,8 @@ struct action {
     uint16_t tap_ms;
     /* 動かした量で送る分（そのキーを押している間だけ送る。待っておける数を限る） */
     bool motion;
+    /* 動かした量で送る分の、動かしたトラックパッド（区画のモードに変わったとき、そのトラックパッドの分だけ捨てる） */
+    const struct device *dev;
     /* 区画のタップ・ジェスチャーのキー（クリックなど。押すときに、IME の状態がわからなくなったと知らせる） */
     bool pointer;
 };
@@ -334,18 +336,19 @@ static void remove_queued(size_t i) {
     queue_len--;
 }
 
-/* 送る列から、動かした量で送る分（まだ送っていないもの）を捨てる */
-static void drop_queued_motion(void) {
+/* 送る列から、動かした量で送る分（まだ送っていないもの）を捨てる。dev が NULL なら全部、そうでなければ、
+ * そのトラックパッドで動かした分だけ（もう押したキーの「離す」は、列ではなく送る側が持っているので、そのまま出る） */
+static void drop_queued_motion(const struct device *dev) {
     for (size_t i = queue_len; i > 0; i--) {
-        if (queue[i - 1].motion) {
+        if (queue[i - 1].motion && (dev == NULL || queue[i - 1].dev == dev)) {
             remove_queued(i - 1);
         }
     }
 }
 
-/* 送る列に足す。足したら true */
+/* 送る列に足す。足したら true。motion は、dev のトラックパッドを動かした量で送る分か（そうでなければ dev は NULL） */
 static bool enqueue(const struct held_mode *hm, const struct zmk_behavior_binding *b, int layer,
-                    bool motion) {
+                    bool motion, const struct device *dev) {
     if (!motion && is_trans(b)) {
         return false;
     }
@@ -361,7 +364,7 @@ static bool enqueue(const struct held_mode *hm, const struct zmk_behavior_bindin
             }
         }
         if (other) {
-            drop_queued_motion();
+            drop_queued_motion(NULL);
             pending = 0;
         }
         if (is_trans(b) || pending >= MAX_PENDING_STEPS) {
@@ -379,6 +382,7 @@ static bool enqueue(const struct held_mode *hm, const struct zmk_behavior_bindin
         .seq = hm->seq,
         .tap_ms = hm->mode->tap_ms,
         .motion = motion,
+        .dev = dev,
     };
     return true;
 }
@@ -402,7 +406,7 @@ static bool finish_stroke(struct slot *s) {
                 int layer;
                 const struct zmk_behavior_binding *b = resolve(&s->stroke, s->side, i, &layer);
                 if (b != NULL) {
-                    queued = enqueue(&s->stroke, b, layer, false);
+                    queued = enqueue(&s->stroke, b, layer, false, NULL);
                 }
                 break;
             }
@@ -521,7 +525,7 @@ void tp_keys_mode_pressed(const struct tp_keys_mode *mode,
         gen++;
         // 前のモードで動かした量で送るはずだった、まだ送っていない分は捨てる（後から押したモードが働いている間に、
         // 前のモードの矢印などが送られ続けないように）
-        drop_queued_motion();
+        drop_queued_motion(NULL);
         // 描きかけの一筆書きは捨てる（後から押したモードが働くので、前のモードで描いた分を、指を離したときに
         // 送らないように）
         for (size_t i = 0; i < MAX_SLOTS; i++) {
@@ -634,9 +638,10 @@ static struct slot *find_slot(const struct device *dev) {
 }
 
 /* 縦か横を決めて、step ごとにその向きの binding を送る。dx・dy は指を動かした向き（右・下が正）。
- * side は左右のトラックパッド、first は表の上・下・左・右の先頭。送るものを足したら true */
+ * s は動かしたトラックパッド、first は表の上・下・左・右の先頭。送るものを足したら true */
 static bool convert_motion(struct axis_acc *acc, int32_t dx, int32_t dy, uint16_t step,
-                           const struct held_mode *hm, uint8_t side, size_t first) {
+                           const struct held_mode *hm, const struct slot *s, size_t first) {
+    const uint8_t side = s->side;
     acc->x += dx;
     acc->y += dy;
 
@@ -663,11 +668,11 @@ static bool convert_motion(struct axis_acc *acc, int32_t dx, int32_t dy, uint16_
     bool queued = false;
     for (int i = 0; i < MAX_STEPS_PER_EVENT && *v >= step; i++) {
         *v -= step;
-        queued |= enqueue(hm, pos, pos_layer, true);
+        queued |= enqueue(hm, pos, pos_layer, true, s->dev);
     }
     for (int i = 0; i < MAX_STEPS_PER_EVENT && *v <= -(int32_t)step; i++) {
         *v += step;
-        queued |= enqueue(hm, neg, neg_layer, true);
+        queued |= enqueue(hm, neg, neg_layer, true, s->dev);
     }
     // 上限で打ち切った残りは捨てる（後からまとめて出ないように）
     if (abs(*v) >= step) {
@@ -773,9 +778,9 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
         (is_cursor ? hm->convert_cursor[s->side] : hm->convert_scroll[s->side])) {
         if (!coasting) {
             *queued |= is_cursor ? convert_motion(&s->cursor, dx, dy, hm->mode->cursor_step, hm,
-                                                  s->side, TP_KEYS_CURSOR_FIRST)
+                                                  s, TP_KEYS_CURSOR_FIRST)
                                  : convert_motion(&s->scroll, dx, dy, hm->mode->scroll_step, hm,
-                                                  s->side, TP_KEYS_SCROLL_FIRST);
+                                                  s, TP_KEYS_SCROLL_FIRST);
             *converted = true;
         }
         return true;
@@ -868,6 +873,11 @@ static void zone_begin(struct slot *s, uint16_t x, uint16_t y) {
     }
     s->zone_seq = hm->seq;
     gen++;
+    // このトラックパッドを前のモード（押したままのモードのキー）で動かした分で、まだ送っていないものは捨てる
+    // （区画のモードが働いている間に、前のモードの矢印などが送られ続けないように。モードのキーを押したときと同じ。
+    // 前のモードは押されたままなので、送る側の「押している間だけ送る」では止まらない）。
+    // もう一方のトラックパッドは前のモードのままなので、その分は残す
+    drop_queued_motion(s->dev);
     // このトラックパッドで描きかけの一筆書きは捨てる（区画のモードが働くので）
     if (s->stroke.mode != NULL) {
         reset_stroke(s);
