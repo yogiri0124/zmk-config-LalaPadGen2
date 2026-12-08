@@ -276,21 +276,23 @@
             #binding-cells = <2>;
         };
 
-        // Num Word（自作モジュール lalapad/ の zmk,behavior-word-layer）: 数字レイヤーを、数字と continue-list のキー
-        // （Backspace・Delete・. , + - * / =）を押している間だけ続け、ほかのキーを押すと自動で戻す。Shift などの修飾キーでは
-        // 戻さない（ignore-modifiers）。ほかの操作（20＋21 のコンボの &to など）で数字レイヤーが解除されたら、こちらも終わる。
+        // Num Word（自作モジュール lalapad/ の zmk,behavior-word-layer）: 数字レイヤーを、continue-positions に並べた位置の
+        // キーを押している間だけ続け、ほかの位置のキーを押すと、そのキーを最後にして自動で戻す（そのキーは、数字レイヤーの
+        // キーとして出る）。並べてある位置（数字レイヤーの割り当て。割り当てを変えても、続く位置は変わらない）:
+        //   数字 0〜4・10〜14、数字に Shift を付けた記号 8（#）・15（$）・27（*）、6（Delete）、29（=）、36（Backspace）、
+        //   修飾キー 32（Alt）・34（Shift）・39（Win）・62・67（トラックパッドの Ctrl）
+        //   20〜22（日・人・時）も並べてある: Alt コードのキーは、押すと自分で Num Word を終えるので、並べても続かない。
+        //   並べておくのは、20＋21 のコンボの判定で預けられている間に次のキーを押しても、数字レイヤーのキーとして出すため
+        // ほかの操作（20＋21 のコンボの &to など）で数字レイヤーが解除されたら、こちらも終わる。
         // 記号レイヤー（38）を押したら終える（exit-layers）: 数字レイヤーと記号レイヤーが同時に有効になると
         // システムレイヤー（bootloader・BT_CLR など）になるため。Num Word の間に 38 を押すと、記号レイヤーになる。
-        // 続けるキーは、キーの位置の番号でも決められる（continue-positions = <位置の番号 …>;。位置だけを書いた定義は、
-        // 並べていない位置のキーを押した瞬間に戻り、そのキーは戻った先のレイヤーのキーとして出る。キーコードの条件と
-        // 両方を書くと、並べた位置のキーは続け、ほかのキーは出たキーコードで決める。今は書いていない）。
+        // 続けるキーは、キーコードでも決められる（continue-list = <BSPC DEL …>;・ignore-numbers;・ignore-modifiers; など。
+        // 位置と両方を書くと、並べた位置のキーは続け、ほかのキーは出たキーコードで決める。今は位置だけ）。
         // 使い方: &num_word SECONDARY_LAYER
         num_word: num_word {
             compatible = "zmk,behavior-word-layer";
             #binding-cells = <1>;
-            continue-list = <BSPC DEL DOT COMMA PLUS MINUS STAR FSLH EQUAL>;
-            ignore-numbers;
-            ignore-modifiers;
+            continue-positions = <0 1 2 3 4 6 8 10 11 12 13 14 15 20 21 22 27 29 32 34 36 39 62 67>;
             exit-layers = <TERTIARY_LAYER>;
         };
 

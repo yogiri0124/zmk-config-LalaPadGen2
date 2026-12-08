@@ -8,8 +8,12 @@
  * - キーコード（continue-list と ignore-*。別枠）: 出たキーコードが当てはまれば続ける。位置のないもの
  *   （コンボで出すキーなど）にも効く。
  * 定義に書いたものと、キーを押したときの動き:
- * - 位置だけ: 並べていない位置のキーを押した瞬間に解除する。キーの処理（キーマップ・コンボ・hold-tap）より前に
- *   解除するので、そのキーは、戻った先のレイヤーのキーとして出る。キーコードは見ない。
+ * - 位置だけ: 並べていない位置のキーを押したら、そのキーを最後にして解除する。そのキーは、このレイヤーのキーとして
+ *   出る（このレイヤーで透過のキーなら、下のレイヤーのキー）。解除するのは、そのキーを離したとき（離す処理が
+ *   済んだ後）か、その前に別のキーを押したとき（そのキーの処理より前。別のキーは、戻った先のレイヤーのキーとして
+ *   出る）の、早いほう。押した瞬間に解除しないのは、このレイヤーに割り当てたキー（記号など）を 1 つ打って戻れる
+ *   ようにするためと、コンボで預けられたキーが、後からこのレイヤーのキーとして出られるようにするため。
+ *   キーコードは見ない。
  * - キーコードだけ: 当てはまらないキーコードの「押す」が届いたら解除する（そのキーは、このレイヤーのキーとして
  *   出た後。urob/zmk-auto-layer（MIT。ZMK Contributors）の auto-layer と同じ）。
  * - 両方: 並べた位置のキーは続ける（そのキーが出すキーコードでは解除しない）。並べていない位置のキーは、
@@ -102,6 +106,11 @@ struct active_word_layer {
     /* 最後に押したキーが、続ける位置のキーだった（次にキーを押すまでに届くキーコードは、そのキーのものとして、
      * 解除しない。位置とキーコードの両方を書いた定義で使う） */
     bool position_continues;
+    /* 位置だけの定義で、並べていない位置のキーを押した（last_position。このキーを最後にして解除する） */
+    bool last_key;
+    uint32_t last_position;
+    /* そのキーを離した（離す処理が済んだら、ワークで解除する） */
+    bool last_released;
 };
 
 static struct active_word_layer actives[MAX_ACTIVE];
@@ -237,18 +246,57 @@ static bool position_listed(const struct behavior_word_layer_config *cfg, uint32
     return false;
 }
 
+/* 最後のキーを離す処理が済んだ: 解除する（離す出来事の処理の後に動くよう、ワークで行う。この listener は
+ * コンボ・hold-tap・キーマップより前に呼ばれるので、その場で解除すると、まだ出ていないキーが下のレイヤーのキーになる） */
+static void last_key_work_cb(struct k_work *work) {
+    ARG_UNUSED(work);
+    for (int i = 0; i < MAX_ACTIVE; i++) {
+        if (actives[i].active && actives[i].last_key && actives[i].last_released) {
+            finish(&actives[i]);
+        }
+    }
+}
+
+static K_WORK_DEFINE(last_key_work, last_key_work_cb);
+
 /* キーマップのキーを押した: 位置で見る定義のレイヤーを、続けるか解除するか決める */
 static void on_position_pressed(uint32_t position) {
     for (int i = 0; i < MAX_ACTIVE; i++) {
         struct active_word_layer *w = &actives[i];
-        if (!w->active || w->config->num_continue_positions == 0 || position == w->position) {
+        if (!w->active || w->config->num_continue_positions == 0) {
+            continue;
+        }
+        if (position == w->position) {
+            // 始めたキー: もう一度押したときの解除・長押しの引き継ぎは、そのキーの behavior が行う
+            continue;
+        }
+        if (w->last_key && position != w->last_position) {
+            // 最後のキーの後に、別のキーを押した: このキーの処理より前に解除する
+            finish(w);
             continue;
         }
         w->position_continues = position_listed(w->config, position);
         if (!w->position_continues && !w->config->by_keycode) {
-            // 位置だけの定義: いま解除する（このキーは、戻った先のレイヤーのキーとして出る）
-            finish(w);
+            // 位置だけの定義: このキーを最後にして解除する（このキーは、このレイヤーのキーとして出る）
+            w->last_key = true;
+            w->last_position = position;
+            w->last_released = false;
         }
+    }
+}
+
+/* キーマップのキーを離した: 最後のキーなら、離す処理が済んでから解除する */
+static void on_position_released(uint32_t position) {
+    bool submit = false;
+    for (int i = 0; i < MAX_ACTIVE; i++) {
+        struct active_word_layer *w = &actives[i];
+        if (w->active && w->last_key && position == w->last_position) {
+            w->last_released = true;
+            submit = true;
+        }
+    }
+    if (submit) {
+        k_work_submit(&last_key_work);
     }
 }
 
@@ -273,8 +321,12 @@ static void on_keycode_pressed(const struct zmk_keycode_state_changed *kc) {
 static int word_layer_listener(const zmk_event_t *eh) {
     const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
     if (pos != NULL) {
-        if (pos->state && pos->position < ZMK_KEYMAP_LEN) {
-            on_position_pressed(pos->position);
+        if (pos->position < ZMK_KEYMAP_LEN) {
+            if (pos->state) {
+                on_position_pressed(pos->position);
+            } else {
+                on_position_released(pos->position);
+            }
         }
         return ZMK_EV_EVENT_BUBBLE;
     }
