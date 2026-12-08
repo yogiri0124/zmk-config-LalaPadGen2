@@ -175,6 +175,9 @@
     // 例:  right_kana { pad = "right"; layers = <KANA_LAYER>; angle = <20>; };   right_all { pad = "right"; angle = <10>; };
     tp_angles {
         compatible = "zmk,tp-angles";
+        right_kana { pad = "right"; layers = <KANA_LAYER MOUSE_LAYER>; angle = <(-15)>; };
+        left_all { pad = "left"; angle = <360>; };
+        all { angle = <20>; };
     };
 
     // 状態の表（自作モジュール lalapad/ の zmk,triggers）。状態が成り立ったとき・成り立たなくなったときに、キーを 1 回出す
@@ -237,8 +240,8 @@
         // 矢印: 1 本指で ←→↑↓、2 本指で上下が PgUp・PgDn、左右が Home・End
         tp_arrow {
             bindings
-                = <&kp UP>, <&kp DOWN>, <&kp LEFT>, <&kp RIGHT>
-                , <&kp PG_UP>, <&kp PG_DN>, <&kp HOME>, <&kp END>
+                = <&kp UP>, <&kp DOWN>, <&kp LEFT>, <&kp RIGHT>, <&kp N1>, <&trans>, <&kp N3>, <&trans>
+                , <&kp PG_UP>, <&kp PG_DN>, <&kp HOME>, <&kp END>, <&trans>, <&trans>, <&trans>, <&trans>
                 ;
             cursor-step = <150>;
             scroll-step = <300>;
@@ -268,6 +271,8 @@
                 TP_STROKE2(TP_UP, TP_LEFT)
                 TP_STROKE2(TP_UP, TP_RIGHT)
                 TP_STROKE2(TP_RIGHT, TP_DOWN)
+                TP_STROKE1(TP_UP_RIGHT)
+                TP_STROKE4(TP_DOWN_LEFT, TP_UP_LEFT, TP_DOWN_RIGHT, TP_DOWN_LEFT)
                 >;
             bindings
                 = <&kp LA(LEFT)>
@@ -279,6 +284,8 @@
                 , <&kp LC(LS(TAB))>
                 , <&kp LC(TAB)>
                 , <&kp LC(LS(N))>
+                , <&kp N7>
+                , <&kp N8>
                 ;
             stroke-step = <300>;
         };
