@@ -77,6 +77,8 @@ target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_TP app PRIVATE
 )
 # トラックパッドの区画の一覧（触れ始めた位置で、モードとタップ・ジェスチャーのキーを選ぶ。働きを変えるのは tp_keys.c）
 target_sources_ifdef(CONFIG_ZMK_TP_ZONES app PRIVATE src/tp_zones.c)
+# 状態の表（レイヤー・出力先・PC の Lock のランプなどが変わったときに、キーを出す）
+target_sources_ifdef(CONFIG_ZMK_TRIGGERS app PRIVATE src/triggers.c)
 # レイヤーの見分けの番号
 target_sources_ifdef(CONFIG_ZMK_LAYER_IDS app PRIVATE src/layer_ids.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM app PRIVATE src/key_stream.c)

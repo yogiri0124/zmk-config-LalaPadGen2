@@ -70,6 +70,11 @@ config ZMK_BEHAVIOR_LEADER
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_LEADER_ENABLED)
 
+config ZMK_TRIGGERS
+    bool "Table of states that run a binding when they become true or false (zmk,triggers)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_TRIGGERS_ENABLED)
+
 config ZMK_BEHAVIOR_ALT_CODE
     bool "Windows Alt code behavior (zmk,behavior-alt-code)"
     default y

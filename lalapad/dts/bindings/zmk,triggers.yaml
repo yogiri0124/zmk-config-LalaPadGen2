@@ -1,0 +1,40 @@
+# 状態の表。keymap のルートに 1 つだけ置く。状態（レイヤーが有効、出力先が USB、PC の Caps Lock が点いている、など）が
+# 成り立ったとき・成り立たなくなったときに、決めておいたキー（behavior）を 1 回出す（押してすぐ離す）。
+# 子ノード 1 つが 1 件:
+#   on = <TG_LAYER(KANA_LAYER)>;        見る状態（dt-bindings/lalapad/trigger.h の TG_*。1〜8 個）
+#   bindings = <&kp LANG1>, <&kp LANG2>; 成り立ったときに出すキー、成り立たなくなったときに出すキー（2 つ目は省ける。
+#                                        成り立たなくなったときだけ出すなら、1 つ目を &none にする）
+#   all;                                 on に書いた状態が全部成り立っているときを「成り立った」とする
+#                                        （書かなければ、どれか 1 つでも成り立っているとき）
+# 「成り立った・成り立たなくなった」は、on 全体で見る（on = <TG_LAYER(1) TG_LAYER(2)> で、レイヤー 1 が有効な間に
+# レイヤー 2 を有効にしても、もう一度は出さない）。起動したときは、どの件も「成り立っていない」から始めるので、
+# 起動の時点で成り立っている件は、起動のあとに 1 回出す。
+
+description: Table of states that run a binding when they become true or false
+
+compatible: "zmk,triggers"
+
+properties:
+  tap-ms:
+    type: int
+    default: 10
+    description: キーを押してから離すまでの時間
+  wait-ms:
+    type: int
+    default: 10
+    description: キーを離してから、次のキーを押すまでの時間
+
+child-binding:
+  description: 1 件
+  properties:
+    "on":
+      type: array
+      required: true
+      description: 見る状態（TG_*。1〜8 個）
+    bindings:
+      type: phandle-array
+      required: true
+      description: 成り立ったときに出すキー、成り立たなくなったときに出すキー（2 つ目は省ける）
+    all:
+      type: boolean
+      description: on の状態が全部成り立っているときを「成り立った」とする（書かなければ、どれか 1 つ）

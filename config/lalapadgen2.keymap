@@ -9,6 +9,7 @@
 #include <dt-bindings/kana/kanji.h>
 #include <dt-bindings/lalapad/alt.h>
 #include <dt-bindings/lalapad/ctx.h>
+#include <dt-bindings/lalapad/trigger.h>
 #include <dt-bindings/lalapad/latch.h>
 #include <dt-bindings/lalapad/seq.h>
 #include <dt-bindings/lalapad/tp_keys.h>
@@ -157,6 +158,21 @@
     // 例:  dial { pad = "right"; x = <85 100>; mode = <TP_DIAL>; };
     tp_zones {
         compatible = "zmk,tp-zones";
+    };
+
+    // 状態の表（自作モジュール lalapad/ の zmk,triggers）。状態が成り立ったとき・成り立たなくなったときに、キーを 1 回出す
+    // （押してすぐ離す）。子ノード 1 つが 1 件:
+    // - on = <状態 ...>;            見る状態（1〜8 個。どれか 1 つでも成り立てば「成り立った」。all; を書くと、全部のとき）
+    //     TG_LAYER(レイヤー)  レイヤーが有効          TG_OUT_USB / TG_OUT_BLE  いまの出力先が USB / Bluetooth
+    //     TG_PROFILE(番号)    出力先が Bluetooth のその番号（0 から）   TG_USB_POWER  USB のケーブルがつながっている
+    //     TG_LED(TG_LED_CAPS) PC の Lock のランプ（TG_LED_NUM・CAPS・SCROLL・COMPOSE・KANA）
+    //     TG_IDLE             しばらく操作していない  TG_BATTERY_BELOW(20)  左の電池が 20％ より少ない
+    //     TG_BOOT             起動した                TG_NOT(状態)  その状態が成り立っていない
+    // - bindings = <成り立ったときのキー>, <成り立たなくなったときのキー>;   2 つ目は省ける。1 つ目だけ要らないなら &none
+    // 起動の時点で成り立っている件は、起動のあとに 1 回出す。
+    // 例:  usb_layer { on = <TG_OUT_USB>; bindings = <&tog 5>, <&tog 5>; };
+    triggers {
+        compatible = "zmk,triggers";
     };
 
     // トラックパッドのモードの一覧（自作モジュール lalapad/ の zmk,tp-modes）。番号は上の TP_ と同じ順番。
