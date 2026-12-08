@@ -148,12 +148,6 @@ static const struct kana_entry kana_table[KN_MAX_ID + 1] = {KANA_LIST(KANA_TABLE
 BUILD_ASSERT((0 KANA_LIST(KANA_COUNT_ENTRY)) == KN_VU + (KE_TAB - KE_SPACE + 1),
              "KANA_LIST must cover every kana ID");
 
-struct behavior_kana_config {
-    uint32_t tap_ms;
-    uint32_t wait_ms;
-    uint32_t ime_resync_ms;
-};
-
 /* 編集用のキー（スペース・エンター・バックスペース・Esc・Tab）は押しっぱなし（キーリピート）ができるよう、押したとき「押す」、
  * 離したとき「離す」を送る。キー位置ごとに押しているキーコードを覚えておく（0 = 押していない）。
  * キーマップのキー位置は位置の番号で、それ以外（combos の位置など）は held_extra で覚える */
@@ -190,18 +184,14 @@ static uint32_t *held_slot(uint32_t position, bool alloc) {
 static bool is_hold_key(uint32_t id) { return id >= KE_SPACE && id <= KE_TAB; }
 
 /* かな 1 文字（KN_…）のローマ字を送る。&kana_key を押したときと、同時押しの判定で預けたかなが同時押しに
- * ならなかったとき（kanji_chord.c）に使う。ctx は behavior_kana_config */
-static void send_kana(const struct zmk_behavior_binding_event *event, uint32_t id,
-                      const void *ctx) {
-    const struct behavior_kana_config *cfg = ctx;
+ * ならなかったとき（kanji_chord.c）に使う */
+static void send_kana(const struct zmk_behavior_binding_event *event, uint32_t id) {
     // かなの前だけ、しばらく打っていなかったら IME オンを先に送る（LANGUAGE_1 はトグルではないので重ねても害がない。
-    // ime-resync-ms が 0 なら送らない）。
+    // kana_output の ime-resync-ms が 0 なら送らない）。
     // 編集用のキーの前には送らない（IME オフのときに全角スペースなどにならないように）。
     // IME オンを登録できなかったときは、順番を守るため、この文字は送らない（次の入力で改めて IME オンを試す）
     const struct kana_entry *entry = &kana_table[id];
-    const int ret = kana_output_send_keys(event, entry->keys, entry->len, cfg->tap_ms,
-                                          cfg->wait_ms, cfg->ime_resync_ms > 0,
-                                          cfg->ime_resync_ms);
+    const int ret = kana_output_send_keys(event, entry->keys, entry->len, KANA_IME_RESYNC);
     if (ret < 0) {
         // -EBUSY / -ENOSPC: その打鍵から先は登録していない。-EAGAIN: 「離す」は自動で再試行される。
         // いずれも同じ文字の残りは送っていない（順番が崩れないように）
@@ -211,8 +201,6 @@ static void send_kana(const struct zmk_behavior_binding_event *event, uint32_t i
 
 static int on_kana_binding_pressed(struct zmk_behavior_binding *binding,
                                    struct zmk_behavior_binding_event event) {
-    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
-    const struct behavior_kana_config *cfg = dev->config;
     const uint32_t id = binding->param1;
 
     if (id == 0 || id > KN_MAX_ID || kana_table[id].len == 0) {
@@ -231,13 +219,13 @@ static int on_kana_binding_pressed(struct zmk_behavior_binding *binding,
         uint32_t *slot = held_slot(event.position, true);
         if (slot == NULL) {
             // 押しっぱなしを覚える置き場所が足りない（combos などを同時にたくさん押した）: 1回タップする
-            const int ret = kana_output_tap(&event, keycode, cfg->tap_ms, cfg->wait_ms);
+            const int ret = kana_output_tap(&event, keycode);
             if (ret < 0) {
                 // -EAGAIN は「押す」だけ登録済み（「離す」は自動で再試行される）
                 LOG_WRN("Behavior queue busy/full (err %d), kana id %u", ret, id);
             }
         } else if (*slot == 0) {
-            const int ret = kana_output_press(&event, keycode, cfg->tap_ms);
+            const int ret = kana_output_press(&event, keycode);
             if (ret == 0) {
                 *slot = keycode;
             } else {
@@ -249,10 +237,10 @@ static int on_kana_binding_pressed(struct zmk_behavior_binding *binding,
 
     // かなキーの同時押しで漢字を出す組み合わせに入っているかなは、同時押しかどうかが決まるまで預ける
     // （kanji_chord.c。同時押しにならなければ、後で send_kana が送る）
-    if (kanji_chord_kana_pressed(&event, id, send_kana, cfg)) {
+    if (kanji_chord_kana_pressed(&event, id, send_kana)) {
         return ZMK_BEHAVIOR_OPAQUE;
     }
-    send_kana(&event, id, cfg);
+    send_kana(&event, id);
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
@@ -264,9 +252,7 @@ static int on_kana_binding_released(struct zmk_behavior_binding *binding,
     // 押しっぱなしのキーは、かな配列モードの解除中でも必ず離す
     uint32_t *slot = held_slot(event.position, false);
     if (slot != NULL && *slot != 0) {
-        const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
-        const struct behavior_kana_config *cfg = dev->config;
-        kana_output_release(&event, *slot, cfg->wait_ms);
+        kana_output_release(&event, *slot);
         *slot = 0;
     }
     return ZMK_BEHAVIOR_OPAQUE;
@@ -278,15 +264,7 @@ static const struct behavior_driver_api behavior_kana_driver_api = {
 };
 
 #define KANA_INST(n)                                                                               \
-    KANA_CHECK_MS(n, tap_ms, 10000)                                                                \
-    KANA_CHECK_MS(n, wait_ms, 10000)                                                               \
-    KANA_CHECK_MS(n, ime_resync_ms, 60000)                                                         \
-    static const struct behavior_kana_config behavior_kana_config_##n = {                         \
-        .tap_ms = DT_INST_PROP(n, tap_ms),                                                         \
-        .wait_ms = DT_INST_PROP(n, wait_ms),                                                       \
-        .ime_resync_ms = DT_INST_PROP(n, ime_resync_ms),                                           \
-    };                                                                                             \
-    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, &behavior_kana_config_##n, POST_KERNEL,           \
+    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, NULL, POST_KERNEL,                                \
                             CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_kana_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(KANA_INST)

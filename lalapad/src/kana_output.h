@@ -14,9 +14,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <zephyr/devicetree.h>
 #include <zmk/behavior.h>
 #include <zmk/keymap.h>
 #include <dt-bindings/zmk/modifiers.h>
+
+/* かな入力の時間の設定（keymap のルートの zmk,kana-output のノード。1 つだけ）。かな・漢字・打鍵の列・かなモードの
+ * オン／オフは、どれも同じ送信キューに並ぶので、時間の設定も 1 か所で持つ（キーの定義ごとには持たない）。
+ * ノードがなければ 0（かな入力のモジュールがあるビルドでは、kana_output.c がビルドを止める） */
+#define KANA_OUTPUT_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(zmk_kana_output)
+#define KANA_OUTPUT_PROP(prop) DT_PROP_OR(KANA_OUTPUT_NODE, prop, 0)
 
 /* 時間の設定（DT のプロパティ prop）が 0〜max ms かをビルド時に確かめる（各 behavior の DT_DRV_COMPAT で使う）。
  * 負の値は送るときに大きな待ち時間になってしまうため */
@@ -38,34 +45,33 @@
  *         -ENOSPC = キューが満杯で何も登録していない
  *         -EAGAIN = 「押す」だけ登録できた。「離す」は登録できるまで自動で再試行する
  *                   （呼び出し側は、同じ文字の残りのキーを送らずに打ち切ること） */
-int kana_output_tap(const struct zmk_behavior_binding_event *event, uint32_t keycode,
-                    uint32_t tap_ms, uint32_t wait_ms);
+int kana_output_tap(const struct zmk_behavior_binding_event *event, uint32_t keycode);
 
 /* keycode の「押す」だけをキューに並べる（押しっぱなしにするキー用）。
  * 戻り値: 0 = 登録できた / -EBUSY = 「離す」か修飾キーを戻す合図を再試行中なので登録していない /
  *         -ENOSPC = キューが満杯 */
-int kana_output_press(const struct zmk_behavior_binding_event *event, uint32_t keycode,
-                      uint32_t tap_ms);
+int kana_output_press(const struct zmk_behavior_binding_event *event, uint32_t keycode);
 
 /* keycode の「離す」をキューに並べる。満杯なら登録できるまで順番どおりに自動で再試行する（必ず離される） */
-void kana_output_release(const struct zmk_behavior_binding_event *event, uint32_t keycode,
-                         uint32_t wait_ms);
+void kana_output_release(const struct zmk_behavior_binding_event *event, uint32_t keycode);
 
-/* 必要なら IME オン (LANGUAGE_1) のタップをキューに並べる（かな・記号を送る前に呼ぶ）。
- * resync_ms > 0: 次のときだけ送る（続けて打っている間は送らない）。
- *                - 最後にこの関数を呼んでから（またはかな配列モードに入って IME オンを並べてから）
- *                  resync_ms 以上たっているとき
- *                - まだ一度も送っていないとき（起動後）と、接続先が切り替わった後・トラックパッドの
- *                  クリック・ジェスチャー（キー位置 52〜67）を押した後の最初の1回
- * resync_ms = 0: 毎回送る。
- * 戻り値: 0 = 送らなくてよい、または登録できた / -EBUSY・-ENOSPC = 登録できなかった（次に呼んだときに改めて送る）
- *         -EAGAIN = 「押す」だけ登録できた（「離す」は自動で再試行する）。
- * 負の値のとき、呼び出し側は続く文字を送らずに打ち切ること */
-int kana_output_ime_on(const struct zmk_behavior_binding_event *event, uint32_t tap_ms,
-                       uint32_t wait_ms, uint32_t resync_ms);
+/* 打鍵の列の前に IME オン (LANGUAGE_1) を送るかどうか */
+enum kana_ime {
+    /* 送らない */
+    KANA_IME_NONE,
+    /* しばらく打っていなかったときだけ送る（続けて打っている間は送らない。ime-resync-ms が 0 なら送らない）:
+     * - 最後に IME オンつきの列を送ってから（またはかな配列モードに入って IME オンを並べてから）
+     *   ime-resync-ms 以上たっているとき
+     * - まだ一度も送っていないとき（起動後）と、接続先が切り替わった後・トラックパッドの
+     *   クリック・ジェスチャー（キー位置 52〜67）を押した後の最初の 1 回 */
+    KANA_IME_RESYNC,
+    /* 毎回送る */
+    KANA_IME_ALWAYS,
+};
 
-/* かな・記号の打鍵の列 keys を送る: 修飾キーを隠す → （ime_on なら）kana_output_ime_on(resync_ms) →
+/* かな・記号の打鍵の列 keys を送る: 修飾キーを隠す → （ime に従って）IME オン →
  * keys を順にタップ → 修飾キーを戻す、をキューに並べる。
+ * IME オンを登録できなかったときは、keys を送らずに打ち切る（次に呼んだときに改めて送る）。
  * 押している Shift・Ctrl や、&sk の Shift などが、ローマ字や ← にかからないようにする
  * （隠すのは KANA_MASKED_MODS（Shift・Ctrl）だけ。Alt・Win はそのままかかる。
  * Caps Lock は PC 側の状態なので隠せない）。修飾キーを戻す合図は、満杯でも再試行して必ず並べる。
@@ -74,8 +80,7 @@ int kana_output_ime_on(const struct zmk_behavior_binding_event *event, uint32_t 
  * Shift・Ctrl がかからない。
  * 戻り値: 0 = すべて登録できた / 負の値 = 途中で打ち切った（kana_output_tap と同じ意味。残りは送っていない） */
 int kana_output_send_keys(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
-                          size_t keys_len, uint32_t tap_ms, uint32_t wait_ms, bool ime_on,
-                          uint32_t resync_ms);
+                          size_t keys_len, enum kana_ime ime);
 
 /* かな配列モード中で、かつ解除処理中でなければ true（&kana_key の入力を受け付ける） */
 bool kana_input_enabled(void);
@@ -87,8 +92,7 @@ bool kana_mode_exiting(void);
  * Shift・Ctrl を隠して送る）、かなレイヤーを即座に有効化する
  * （IME オンを並べられなかったときは、オンにしない）。
  * layer は keymap の宣言順の番号（&mo などと同じくレイヤー ID として扱う） */
-void kana_mode_on(const struct zmk_behavior_binding_event *event, zmk_keymap_layer_id_t layer,
-                  uint32_t tap_ms, uint32_t wait_ms);
+void kana_mode_on(const struct zmk_behavior_binding_event *event, zmk_keymap_layer_id_t layer);
 
 /* かな配列モードをオフにする: 即座に &kana_key の受付を止め、IME オフ (LANGUAGE_2) と完了の合図を
  * キューに並べ、合図が処理された（それより前の送信がすべて実行された）時点でかなレイヤーを解除する
@@ -97,8 +101,7 @@ void kana_mode_on(const struct zmk_behavior_binding_event *event, zmk_keymap_lay
  * かな配列モードでないときは、layer と sub_layers の解除だけをすぐに行う（&tog などで
  * かなのレイヤーだけが有効になったときに抜けられるように）。layer は kana_mode_on と同じレイヤー ID */
 void kana_mode_off(const struct zmk_behavior_binding_event *event, zmk_keymap_layer_id_t layer,
-                   const zmk_keymap_layer_id_t *sub_layers, size_t sub_layers_len, uint32_t tap_ms,
-                   uint32_t wait_ms);
+                   const zmk_keymap_layer_id_t *sub_layers, size_t sub_layers_len);
 
 /* 目印が処理されたときに呼ばれる関数（目印は並べた順に処理される）。behavior queue の処理の中で呼ばれるので、
  * この中で behavior queue に足さないこと（ZMK の behavior queue は、処理の中で足されると、内側で残りを流し、

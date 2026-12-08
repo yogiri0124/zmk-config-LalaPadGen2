@@ -1,0 +1,34 @@
+# かな入力の時間の設定。keymap のルートに 1 つだけ置く:
+#   kana_output { compatible = "zmk,kana-output"; };
+# かな（&kana_key）・漢字（&kanji_key）・打鍵の列（&seq）・かなモードのオン／オフ（&kana_sw）は、どれも同じ送信キューに
+# 並べて送るので、時間の設定もここ 1 か所で持つ（キーの定義ごとには持たない）。変えるときは、このノードに書く:
+#   kana_output { compatible = "zmk,kana-output"; tap-ms = <8>; wait-ms = <8>; };
+
+description: Timing settings shared by the kana output behaviors (kana, kanji, key sequences, kana mode)
+
+compatible: "zmk,kana-output"
+
+properties:
+  tap-ms:
+    type: int
+    default: 5
+    description: 1 キーを押してから離すまでの時間 (ms)。0〜10000
+  wait-ms:
+    type: int
+    default: 5
+    description: キーを離してから次のキーを押すまでの時間 (ms)。0〜10000
+  ime-resync-ms:
+    type: int
+    default: 1000
+    description: >
+      かな・記号・漢字をこの時間 (ms) 以上打っていなかった後の最初の 1 文字の前に IME オン (LANGUAGE_1) を送り、
+      IME がオフになっていてもローマ字のまま入力されないようにする（接続先の切り替えやトラックパッドの
+      クリック・ジェスチャーの後の最初の 1 文字の前にも送る）。0 で無効（かな配列モードに入るときだけ送る）。0〜60000。
+      かな配列モードでないときに SQ_IME で書いた &seq を押したときは、この設定に関係なく毎回送る
+  chord-ms:
+    type: int
+    default: 40
+    description: >
+      かなキーの同時押しで漢字を出すとき（docs/google-ime/kanji.tsv の「同時押し」の列）、同時に押したとみなす時間 (ms)。
+      最初のキーを押してから、この時間のうちに残りのキーを押すと同時押し。0 で同時押しを使わない。0〜200。
+      同時押しに使うかなキーは、単独で押したときもこの時間だけ待ってから送る

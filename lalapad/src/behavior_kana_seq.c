@@ -21,8 +21,8 @@
  * かな配列モードでないときも使える（かなのレイヤーと、ほかのレイヤーに、同じキーを置ける）。
  * IME オン（LANGUAGE_1）を打鍵の前に送るのは次のとき:
  * - かな配列モードでないとき: SQ_IME で書いたキーは毎回送る（SQ で書いたキーは送らない）。
- * - かな配列モード中: SQ_IME かどうかに関係なく、かな・記号を ime-resync-ms 以上打っていなかったときだけ送る
- *   （ime-resync-ms が 0 なら送らない。かな配列モードに入るときに IME オンを送っている）。
+ * - かな配列モード中: SQ_IME かどうかに関係なく、かな・記号を ime-resync-ms（keymap の kana_output のノード）以上
+ *   打っていなかったときだけ送る（ime-resync-ms が 0 なら送らない。かな配列モードに入るときに IME オンを送っている）。
  */
 
 #define DT_DRV_COMPAT zmk_behavior_kana_seq
@@ -46,35 +46,24 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 /* 1 回に送る打鍵の数の上限（引数 2 つに 3 つずつ） */
 #define SEQ_MAX_KEYS (2 * SQ_KEYS_PER_PARAM)
 
-struct behavior_kana_seq_config {
-    uint32_t tap_ms;
-    uint32_t wait_ms;
-    uint32_t ime_resync_ms;
-};
-
 // behavior のノードがないとき（かな入力のほかの behavior だけを使うとき）に未使用の警告を出さない
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
 static int on_kana_seq_binding_pressed(struct zmk_behavior_binding *binding,
                                        struct zmk_behavior_binding_event event) {
-    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
-    const struct behavior_kana_seq_config *cfg = dev->config;
-
     if (kana_mode_exiting()) {
         // かな配列モードの解除処理中（IME オフの後に打鍵が出ないよう捨てる）
         LOG_DBG("Kana mode exiting, dropped key sequence");
         return ZMK_BEHAVIOR_OPAQUE;
     }
 
-    bool ime_on = false;
-    uint32_t resync_ms = 0;
+    enum kana_ime ime = KANA_IME_NONE;
     if (kana_input_enabled()) {
         // かな配列モード中: かなと同じく、しばらく打っていなかったときだけ IME オンを先に送る
-        ime_on = cfg->ime_resync_ms > 0;
-        resync_ms = cfg->ime_resync_ms;
+        ime = KANA_IME_RESYNC;
     } else if (binding->param1 & SQ_IME_FLAG) {
         // それ以外: IME の状態がわからないので、毎回 IME オンを先に送る
-        ime_on = true;
+        ime = KANA_IME_ALWAYS;
     }
 
     // 引数に詰めた打鍵を取り出す（0 のところは飛ばす）
@@ -101,8 +90,7 @@ static int on_kana_seq_binding_pressed(struct zmk_behavior_binding *binding,
     }
 
     // IME オンを登録できなかったとき（または「離す」を再試行中）は、順番を守るため打鍵は送らない
-    const int ret = kana_output_send_keys(&event, keys, keys_len, cfg->tap_ms, cfg->wait_ms,
-                                          ime_on, resync_ms);
+    const int ret = kana_output_send_keys(&event, keys, keys_len, ime);
     if (ret < 0) {
         // -EBUSY / -ENOSPC: その打鍵から先は登録していない。-EAGAIN: 「離す」は自動で再試行される。
         // いずれも残りは送っていない（順番が崩れないように）
@@ -123,15 +111,7 @@ static const struct behavior_driver_api behavior_kana_seq_driver_api = {
 };
 
 #define KANA_SEQ_INST(n)                                                                           \
-    KANA_CHECK_MS(n, tap_ms, 10000)                                                                \
-    KANA_CHECK_MS(n, wait_ms, 10000)                                                               \
-    KANA_CHECK_MS(n, ime_resync_ms, 60000)                                                         \
-    static const struct behavior_kana_seq_config behavior_kana_seq_config_##n = {                 \
-        .tap_ms = DT_INST_PROP(n, tap_ms),                                                         \
-        .wait_ms = DT_INST_PROP(n, wait_ms),                                                       \
-        .ime_resync_ms = DT_INST_PROP(n, ime_resync_ms),                                           \
-    };                                                                                             \
-    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, &behavior_kana_seq_config_##n, POST_KERNEL,       \
+    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, NULL, POST_KERNEL,                                \
                             CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_kana_seq_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(KANA_SEQ_INST)

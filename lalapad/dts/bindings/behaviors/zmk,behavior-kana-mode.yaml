@@ -1,4 +1,5 @@
 # かな配列モードのオン／オフ behavior (&kana_sw KANA_SW_ON / KANA_SW_OFF)。
+# IME キーの打鍵の時間は、keymap のルートの zmk,kana-output のノードで決める。
 
 description: Kana input mode on/off behavior
 
@@ -20,11 +21,3 @@ properties:
     description: >
       かなモードを抜けるときに、かな単打面といっしょに消すレイヤーの番号（親指シフト面など。&mo で入るレイヤー）。
       親指シフトのキーを押したままかなモードを抜けても、シフト面が残らないようにする
-  tap-ms:
-    type: int
-    default: 5
-    description: IME キーを押してから離すまでの時間 (ms)
-  wait-ms:
-    type: int
-    default: 5
-    description: IME キーを離してから次の送信までの時間 (ms)

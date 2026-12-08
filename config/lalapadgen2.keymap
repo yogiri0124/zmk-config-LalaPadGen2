@@ -100,6 +100,15 @@
         };
     };
 
+    // かな入力の時間の設定（自作モジュール lalapad/ の zmk,kana-output。1 つだけ置く）。かな（&kana_key）・漢字（&kanji_key）・
+    // 打鍵の列（&seq）・かなモードのオン／オフ（&kana_sw）で共通（キーの定義ごとには持たない）。変えるときは、ここに書く:
+    // - tap-ms（既定 5）: 1 キーを押してから離すまでの時間     - wait-ms（既定 5）: 離してから次のキーを押すまでの時間
+    // - ime-resync-ms（既定 1000）: これ以上打っていなかったら、次の 1 文字の前に IME オンを送り直す（0 で送り直さない）
+    // - chord-ms（既定 40）: かなキーの同時押しで漢字を出すとき、同時に押したとみなす時間（0 で同時押しを使わない）
+    kana_output {
+        compatible = "zmk,kana-output";
+    };
+
     // トラックパッドのモードの一覧（自作モジュール lalapad/ の zmk,tp-modes）。番号は上の TP_ と同じ順番。
     // &tp モード で、押している間だけトラックパッドの働きを変える（固定するときは &lock LT_TP モード など）。
     // モードを足すと、&tp でも固定のキーでも使える（キーの定義は足さない）。モードに書けること（組み合わせて書ける）:
@@ -384,7 +393,7 @@
         // 漢字を送る（&kanji_key KJ_… など。名前と番号は lalapad/include/dt-bindings/kana/kanji.h。
         // docs/google-ime/kanji.tsv から docs/tools/gen_kanji.py で作る）。番号の符号（「;」＋英字 2 文字）を
         // かなと同じ送信キューで送り、PC 側の Mozkey のローマ字テーブルが漢字に変える。かなモードの間だけ働く。
-        // kanji.tsv の「同時押し」に書いたかなのキーを同時に押しても漢字が出る（同時とみなす時間は chord-ms。既定 40 ms）
+        // kanji.tsv の「同時押し」に書いたかなのキーを同時に押しても漢字が出る（同時とみなす時間は、上の kana_output の chord-ms。既定 40 ms）
         kanji_key: kanji_key {
             compatible = "zmk,behavior-kanji";
             #binding-cells = <1>;

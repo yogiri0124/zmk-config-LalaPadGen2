@@ -57,6 +57,20 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 BUILD_ASSERT(DT_NODE_EXISTS(DT_NODELABEL(kana_sync)),
              "kana: the kana_sync node is missing (include <behaviors/kana.dtsi> in the keymap)");
 
+/* 時間の設定（keymap のルートの zmk,kana-output のノード） */
+BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(zmk_kana_output) == 1,
+             "kana: put exactly one zmk,kana-output node in the keymap (kana_output { compatible = "
+             "\"zmk,kana-output\"; };)");
+#define TAP_MS KANA_OUTPUT_PROP(tap_ms)               /* 1 キーを押してから離すまで */
+#define WAIT_MS KANA_OUTPUT_PROP(wait_ms)             /* キーを離してから次のキーを押すまで */
+#define IME_RESYNC_MS KANA_OUTPUT_PROP(ime_resync_ms) /* これ以上打っていなかったら IME オンを送り直す（0 = 送り直さない） */
+BUILD_ASSERT(TAP_MS >= 0 && TAP_MS <= 10000, "kana_output: tap-ms is out of range (0-10000 ms)");
+BUILD_ASSERT(WAIT_MS >= 0 && WAIT_MS <= 10000, "kana_output: wait-ms is out of range (0-10000 ms)");
+BUILD_ASSERT(IME_RESYNC_MS >= 0 && IME_RESYNC_MS <= 60000,
+             "kana_output: ime-resync-ms is out of range (0-60000 ms)");
+BUILD_ASSERT(KANA_OUTPUT_PROP(chord_ms) >= 0 && KANA_OUTPUT_PROP(chord_ms) <= 200,
+             "kana_output: chord-ms is out of range (0-200 ms)");
+
 #define KP_BEHAVIOR_NAME DEVICE_DT_NAME(DT_NODELABEL(kp))
 #define SYNC_BEHAVIOR_NAME DEVICE_DT_NAME(DT_NODELABEL(kana_sync))
 #define RETRY_INTERVAL_MS 10
@@ -162,8 +176,7 @@ static void retry_release_work_handler(struct k_work *work) {
     }
 }
 
-int kana_output_tap(const struct zmk_behavior_binding_event *event, uint32_t keycode,
-                    uint32_t tap_ms, uint32_t wait_ms) {
+int kana_output_tap(const struct zmk_behavior_binding_event *event, uint32_t keycode) {
     kanji_chord_flush(); // 同時押しの判定で預かっているかなを、先に決めて並べる（追い越さないように）
     if (release_pending()) {
         return -EBUSY;
@@ -171,34 +184,32 @@ int kana_output_tap(const struct zmk_behavior_binding_event *event, uint32_t key
 
     const struct zmk_behavior_binding kp = kp_binding(keycode);
 
-    if (zmk_behavior_queue_add(event, kp, true, tap_ms) < 0) {
+    if (zmk_behavior_queue_add(event, kp, true, TAP_MS) < 0) {
         return -ENOSPC;
     }
 
-    if (zmk_behavior_queue_add(event, kp, false, wait_ms) < 0) {
-        add_pending_release(event, kp, false, wait_ms);
+    if (zmk_behavior_queue_add(event, kp, false, WAIT_MS) < 0) {
+        add_pending_release(event, kp, false, WAIT_MS);
         return -EAGAIN;
     }
 
     return 0;
 }
 
-int kana_output_press(const struct zmk_behavior_binding_event *event, uint32_t keycode,
-                      uint32_t tap_ms) {
+int kana_output_press(const struct zmk_behavior_binding_event *event, uint32_t keycode) {
     kanji_chord_flush();
     if (release_pending()) {
         return -EBUSY;
     }
-    if (zmk_behavior_queue_add(event, kp_binding(keycode), true, tap_ms) < 0) {
+    if (zmk_behavior_queue_add(event, kp_binding(keycode), true, TAP_MS) < 0) {
         return -ENOSPC;
     }
     return 0;
 }
 
-void kana_output_release(const struct zmk_behavior_binding_event *event, uint32_t keycode,
-                         uint32_t wait_ms) {
+void kana_output_release(const struct zmk_behavior_binding_event *event, uint32_t keycode) {
     kanji_chord_flush();
-    queue_must(event, kp_binding(keycode), false, wait_ms);
+    queue_must(event, kp_binding(keycode), false, WAIT_MS);
 }
 
 /* ---- 修飾キーを隠す ---- */
@@ -248,22 +259,27 @@ static void cancel_kana_mask(void) {
 
 /* ---- IME オンの送り直し ---- */
 
-/* 最後にかな・記号を送った（kana_output_ime_on を呼んだ、またはかな配列モードに入って IME オンを送った）時刻 */
+/* 最後にかな・記号を送った（IME オンつきの列を送った、またはかな配列モードに入って IME オンを送った）時刻 */
 static int64_t last_char_ms;
-/* last_char_ms が有効か（false なら、次の kana_output_ime_on で必ず送る）。接続先の切り替えと、
+/* last_char_ms が有効か（false なら、次の IME オンつきの列で必ず送る）。接続先の切り替えと、
  * トラックパッドのクリック・ジェスチャーで false に戻す */
 static bool char_sent;
 
-int kana_output_ime_on(const struct zmk_behavior_binding_event *event, uint32_t tap_ms,
-                       uint32_t wait_ms, uint32_t resync_ms) {
+/* ime に従って、必要なら IME オン (LANGUAGE_1) のタップをキューに並べる（enum kana_ime の説明のとおり）。
+ * 戻り値: 0 = 送らなくてよい、または登録できた / -EBUSY・-ENOSPC = 登録できなかった（次に呼んだときに改めて送る）
+ *         -EAGAIN = 「押す」だけ登録できた（「離す」は自動で再試行する） */
+static int queue_ime_on(const struct zmk_behavior_binding_event *event, enum kana_ime ime) {
+    if (ime == KANA_IME_NONE || (ime == KANA_IME_RESYNC && IME_RESYNC_MS == 0)) {
+        return 0;
+    }
     const int64_t now = k_uptime_get();
 
-    if (resync_ms > 0 && char_sent && now - last_char_ms < resync_ms) {
+    if (ime == KANA_IME_RESYNC && char_sent && now - last_char_ms < IME_RESYNC_MS) {
         last_char_ms = now;
         return 0;
     }
 
-    const int ret = kana_output_tap(event, LANGUAGE_1, tap_ms, wait_ms);
+    const int ret = kana_output_tap(event, LANGUAGE_1);
     if (ret == -EBUSY || ret == -ENOSPC) {
         // 登録できなかった: 時刻は更新しない（次に呼ばれたときに改めて送る）
         return ret;
@@ -274,8 +290,7 @@ int kana_output_ime_on(const struct zmk_behavior_binding_event *event, uint32_t 
 }
 
 int kana_output_send_keys(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
-                          size_t keys_len, uint32_t tap_ms, uint32_t wait_ms, bool ime_on,
-                          uint32_t resync_ms) {
+                          size_t keys_len, enum kana_ime ime) {
     kanji_chord_flush();
     if (release_pending()) {
         return -EBUSY;
@@ -288,14 +303,11 @@ int kana_output_send_keys(const struct zmk_behavior_binding_event *event, const 
         return -ENOSPC;
     }
 
-    int ret = 0;
-    if (ime_on) {
-        ret = kana_output_ime_on(event, tap_ms, wait_ms, resync_ms);
-    }
+    int ret = queue_ime_on(event, ime);
     for (size_t i = 0; ret == 0 && i < keys_len; i++) {
         // -EBUSY / -ENOSPC: 何も登録していない。-EAGAIN: 「離す」は自動で再試行される。
         // いずれも残りは送らない（順番が崩れないように）
-        ret = kana_output_tap(event, keys[i], tap_ms, wait_ms);
+        ret = kana_output_tap(event, keys[i]);
     }
 
     // 隠す合図を並べたので、途中で打ち切っても、戻す合図は必ず並べる（「離す」の再試行中なら、その後ろ）
@@ -320,8 +332,6 @@ static struct zmk_behavior_binding_event off_event;
 /* かなモードを抜けるときに、かな単打面といっしょに解除するレイヤー（keymap の &kana_sw の sub-layers） */
 static const zmk_keymap_layer_id_t *off_sub_layers;
 static size_t off_sub_layers_len;
-static uint32_t off_tap_ms;
-static uint32_t off_wait_ms;
 
 /* かな単打面と sub-layers を解除する（固定していればやめてから。有効でなければ何も起きない） */
 static void drop_kana_layers(zmk_keymap_layer_id_t layer, const zmk_keymap_layer_id_t *sub_layers,
@@ -342,8 +352,7 @@ static void kana_off_work_handler(struct k_work *work) {
         // かなと同じく、押している Shift・Ctrl を隠して送る（Shift+無変換などにならないように）。
         // -ENOSPC のときに隠す／戻す合図の対だけが並ぶことがあるが、何も送らないので害はない
         static const uint32_t ime_off_key = LANGUAGE_2;
-        const int ret =
-            kana_output_send_keys(&off_event, &ime_off_key, 1, off_tap_ms, off_wait_ms, false, 0);
+        const int ret = kana_output_send_keys(&off_event, &ime_off_key, 1, KANA_IME_NONE);
         if (ret == -EBUSY || ret == -ENOSPC) {
             k_work_schedule(&kana_off_work, K_MSEC(RETRY_INTERVAL_MS));
             return;
@@ -469,8 +478,7 @@ ZMK_SUBSCRIPTION(kana_output, zmk_layer_state_changed);
 ZMK_SUBSCRIPTION(kana_output, zmk_endpoint_changed);
 ZMK_SUBSCRIPTION(kana_output, zmk_position_state_changed);
 
-void kana_mode_on(const struct zmk_behavior_binding_event *event, zmk_keymap_layer_id_t layer,
-                  uint32_t tap_ms, uint32_t wait_ms) {
+void kana_mode_on(const struct zmk_behavior_binding_event *event, zmk_keymap_layer_id_t layer) {
     if (kana_active) {
         return;
     }
@@ -481,7 +489,7 @@ void kana_mode_on(const struct zmk_behavior_binding_event *event, zmk_keymap_lay
     // かなと同じく、押している Shift・Ctrl を隠して送る（Shift+変換などにならないように）。
     // -ENOSPC のときに隠す／戻す合図の対だけが並ぶことがあるが、何も送らないので害はない
     static const uint32_t ime_on_key = LANGUAGE_1;
-    const int ret = kana_output_send_keys(event, &ime_on_key, 1, tap_ms, wait_ms, false, 0);
+    const int ret = kana_output_send_keys(event, &ime_on_key, 1, KANA_IME_NONE);
     if (ret == -EBUSY || ret == -ENOSPC) {
         LOG_WRN("Could not queue IME on (err %d), kana mode not entered", ret);
         return;
@@ -497,8 +505,7 @@ void kana_mode_on(const struct zmk_behavior_binding_event *event, zmk_keymap_lay
 }
 
 void kana_mode_off(const struct zmk_behavior_binding_event *event, zmk_keymap_layer_id_t layer,
-                   const zmk_keymap_layer_id_t *sub_layers, size_t sub_layers_len, uint32_t tap_ms,
-                   uint32_t wait_ms) {
+                   const zmk_keymap_layer_id_t *sub_layers, size_t sub_layers_len) {
     if (off_stage != KANA_OFF_NONE) {
         return;
     }
@@ -517,7 +524,5 @@ void kana_mode_off(const struct zmk_behavior_binding_event *event, zmk_keymap_la
     off_event = *event;
     off_sub_layers = sub_layers;
     off_sub_layers_len = sub_layers_len;
-    off_tap_ms = tap_ms;
-    off_wait_ms = wait_ms;
     kana_off_work_handler(&kana_off_work.work);
 }
