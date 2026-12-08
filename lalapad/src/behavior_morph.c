@@ -11,6 +11,8 @@
  * 2 つ目のキーに付けた修飾キー（LS(N2) の Shift）は、キーといっしょに送るものなので隠れない。
  * 制約: 隠している間（2 つ目のキーを押している間）にほかのキーを押すと、そのキーにも、きっかけの修飾キーがかからない
  * （隠すのは PC へ送るレポート全体のため）。
+ * Alt コードを送っている間に押したときは、キー入力が預けられ、送り終えてから通される。そのときも、押したときの
+ * 隠す設定で通される（behavior_alt_code.c が、預かるときに mod_mask_input を覚える）。
  *
  * ZMK の mod-morph（zmk,behavior-mod-morph）との違い: 組み合わせごとに定義を作らない（引数で選ぶ）。隠す設定を
  * かな・Alt コードと分け合う（mod-morph は直接設定して上書きする）。出せるのはキーコードだけ。
@@ -29,6 +31,7 @@
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/hid.h>
 
+#include "alt_code.h"
 #include "mod_mask.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -91,7 +94,8 @@ static int on_morph_binding_pressed(struct zmk_behavior_binding *binding,
         return ZMK_BEHAVIOR_OPAQUE;
     }
 
-    const bool morphed = (zmk_hid_get_explicit_mods() & cfg->mods) != 0;
+    // Alt コードを送っている間に押した修飾キー（預けられていて、まだ PC に届いていない）も、押したものとして見る
+    const bool morphed = (alt_code_explicit_mods() & cfg->mods) != 0;
     const uint32_t keycode = morphed ? binding->param2 : binding->param1;
     const uint8_t masked = morphed ? cfg->mods : 0;
 
@@ -99,7 +103,7 @@ static int on_morph_binding_pressed(struct zmk_behavior_binding *binding,
     if (slot == NULL) {
         // 覚える置き場所が足りない（&morph をたくさん同時に押した）: 押してすぐ離す
         if (keycode != 0) {
-            mod_mask_set(MOD_MASK_MORPH, mod_mask_current() | masked);
+            mod_mask_set(MOD_MASK_MORPH, mod_mask_get(MOD_MASK_MORPH) | masked);
             raise_zmk_keycode_state_changed_from_encoded(keycode, true, event.timestamp);
             raise_zmk_keycode_state_changed_from_encoded(keycode, false, event.timestamp);
             update_mask();

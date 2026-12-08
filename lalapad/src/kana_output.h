@@ -88,6 +88,7 @@ int kana_output_send_keys(const struct zmk_behavior_binding_event *event, const 
  *   0 なら、keys を 1 つずつ、ふつうのキーと同じ決まりで履歴に反映する。
  * - 並べられなかった・途中で打ち切ったとき: 履歴を空にする（PC に何が届いたかわからないので、出していない文字で
  *   &ctx の規則が合ったり、くり返したりしないように）。
+ * - 隠さない修飾キー（Alt・Win）を押しているとき: 履歴を空にする（PC にはショートカットとして届くため）。
  * 同時押しの判定で預かっているかなは、先に決めて送る（送るのも、履歴に入るのも、この列より前になる）。
  * 戻り値は kana_output_send_keys と同じ */
 int kana_output_send_recorded(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
@@ -118,6 +119,10 @@ bool kana_input_enabled(void);
 
 /* かな配列モードの解除処理中（受付停止からレイヤー解除まで）なら true。この間の入力は捨てる */
 bool kana_mode_exiting(void);
+
+/* かな配列モードの解除を始めた回数。時間をかけて送るもの（文の表）が、始めたときの値を覚えておき、変わっていたら
+ * 残りを送らない（解除処理が終わった後に続きを送って、IME オフの後に打鍵や IME オンが出ないように） */
+uint32_t kana_mode_exit_count(void);
 
 /* かな配列モードをオンにする: IME オン (LANGUAGE_1) をキューに並べ（kana_output_send_keys と同じく
  * Shift・Ctrl を隠して送る）、かなレイヤーを即座に有効化する

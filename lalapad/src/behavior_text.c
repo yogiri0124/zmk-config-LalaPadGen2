@@ -13,8 +13,8 @@
  *   超えたところ。区切りでは、そこまでが送り終わるのを待ってから、続きを並べる（送信の列の目印
  *   kana_output_add_text_marker が処理され、Alt コードの送信が終わるまで）。
  *   制約: 区切りの後の分は、待っている間に打ったキー・かなより後になる（区切りのない文は、押したその場で全部並ぶ）。
- * - かな配列モードの解除処理中に押されたら、送らずに捨てる。送っている途中で解除が始まったとき・接続先が変わった
- *   ときは、残りを送らない。送信の列が満杯などで並べられなかったときも、残りを送らない（順番を守る）。
+ * - かな配列モードの解除処理中に押されたら、送らずに捨てる。押した後に解除が始まったとき（待っている間に解除処理が
+ *   終わっていても。待っている文も）・接続先が変わったときは、残りを送らない。送信の列が満杯などで並べられなかったときも、残りを送らない（順番を守る）。
  * - 送っている途中に押した &text は、MAX_PENDING 個まで後ろに並べ、順に送る。どの文も、押したときの接続先に送る
  *   （始めるまでに接続先が変わっていたら、送らない）。
  * - キーは、直前の文字の履歴（&ctx）に、ふつうのキーと同じ決まりで入れる（かな・漢字は送る側が入れる。
@@ -115,11 +115,12 @@ enum run_state {
     RUN_AWAIT_MARKER,
 };
 
-/* 押された文 1 つ（押したときの出来事と、押したときの接続先） */
+/* 押された文 1 つ（押したときの出来事・接続先・かな配列モードの解除を始めた回数） */
 struct text_job {
     const struct text *text;
     struct zmk_behavior_binding_event event;
     struct zmk_endpoint_instance endpoint;
+    uint32_t exit_count;
 };
 
 static bool running;
@@ -274,8 +275,10 @@ static void run(void) {
         k_work_schedule(&run_work, K_MSEC(POLL_MS));
         return;
     }
-    if (kana_mode_exiting() || !zmk_endpoint_instance_eq(zmk_endpoints_selected(), job.endpoint)) {
-        LOG_DBG("Text: kana mode exiting or endpoint changed, dropped the rest");
+    // 押した後に、かな配列モードの解除が始まった（待っている間に解除処理が終わっていても）か、接続先が変わった
+    if (kana_mode_exit_count() != job.exit_count ||
+        !zmk_endpoint_instance_eq(zmk_endpoints_selected(), job.endpoint)) {
+        LOG_DBG("Text: kana mode exited or endpoint changed, dropped the rest");
         finish();
         return;
     }
@@ -381,6 +384,7 @@ static int on_text_binding_pressed(struct zmk_behavior_binding *binding,
         .text = &texts[binding->param1],
         .event = event,
         .endpoint = zmk_endpoints_selected(),
+        .exit_count = kana_mode_exit_count(),
     };
     if (!running) {
         finish();

@@ -39,9 +39,10 @@
  *   （自分の Alt は隠せず、押している Alt・Win は上のとおり送らずに捨てる）。
  *   続けて押した Alt コードを続けて送るときは、間で戻さずに隠したままにする（間で戻すと、押したままの
  *   Shift・Ctrl が一瞬 PC に届くため）。間に通す預かった入力があるときだけ、戻してから通す。
- *   預かった入力は、預かったときにほかの使い手（かな・記号の打鍵の列、&morph）が隠していた修飾キーを覚えておき、
- *   通すときに同じだけ隠す（送っている間に届いたかなの打鍵や、Shift で出すキーが変わる &morph のキーに、通す時点で
- *   押したままの Shift・Ctrl がかからないように。隠す設定も、入力と同じ順番で当てる）。
+ *   預かった入力は、預かったときにその入力にかかっていた隠す設定（かな・記号の打鍵の列、&morph の分。
+ *   mod_mask_input）を覚えておき、通すときに、その設定だけを当てる（mod_mask_override。隠す設定も、入力と同じ
+ *   順番で当てる）。送っている間に届いたかなの打鍵や、Shift で出すキーが変わる &morph のキーには、通す時点で
+ *   押したままの Shift・Ctrl がかからず、隠していなかった入力には、後から押した &morph の設定がかからない。
  * - 送信中に押された分は待ち行列に入れ、前の送信が終わってから順に送る。
  * - 送信中にほかから届いたキー入力（通常のキー、&kana_key やマクロの送信など）は、いったん預かり
  *   （ZMK の zmk_keycode_state_changed を capture する）、送り終えてから届いた順のまま通す。
@@ -58,10 +59,11 @@
  *   - 待ち行列（MAX_CAPTURED 件）があふれたら、その分は預からずにそのまま通す（1回の送信の間に
  *     これほどの入力は届かないので、あふれたときの順番の崩れには備えない）。
  *   - 制約: 送信中（数十〜数百 ms）に押したキーの behavior は、押した時点の PC 側の状態（押されている
- *     修飾キーなど）を見る。預かった入力はまだ反映されていないので、mod-morph や &kt のように押した
+ *     修飾キーなど）を見る。預かった入力はまだ反映されていないので、ZMK の mod-morph や &kt のように押した
  *     時点の修飾キーの状態で動きを変える behavior は、送信中に押すと違う動きになることがある
  *     （このキーマップでは使っていない。自作の固定の behavior（zmk,behavior-latch）は
- *     自分で状態を持つので影響を受けない）。
+ *     自分で状態を持つので影響を受けない）。自作の &morph・&ctx の履歴・文字を送る behavior の履歴は、
+ *     預かった入力を通し終えたときの修飾キーの状態（alt_code_explicit_mods）を見るので、影響を受けない。
  *   - 自分で送るキーは、ZMK の hold-tap・sticky key と自作モジュールのキー入力の listener に届かない（hold-tap の
  *     quick-tap の判定や、auto mouse の「直前のキー入力」には数えられない。auto mouse は、送信中かを
  *     alt_code_is_sending で見る）。
@@ -98,6 +100,8 @@
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/hid.h>
 
+#include <dt-bindings/zmk/hid_usage.h>
+#include <dt-bindings/zmk/hid_usage_pages.h>
 #include <dt-bindings/zmk/keys.h>
 
 #include <dt-bindings/lalapad/alt.h>
@@ -177,8 +181,7 @@ static bool capturing;
 /* 預かったイベント（ZMK のイベントは送り手のスタックにあるので、中身を写して持つ）。
  * 先頭 captured_head から captured_count 個の輪状の待ち行列。先頭は、通し終えるまで取り除かない */
 static struct zmk_keycode_state_changed_event captured[MAX_CAPTURED];
-/* 預かったときに、ほかの使い手（かな・記号の打鍵の列、&morph）が隠していた修飾キー（captured と同じ位置）。
- * 通すときに、同じだけ隠す */
+/* 預かったときに、その入力にかかっていた隠す設定（mod_mask_input。captured と同じ位置）。通すときに、これだけを当てる */
 static uint8_t captured_mask[MAX_CAPTURED];
 static size_t captured_head;
 static size_t captured_count;
@@ -334,6 +337,46 @@ bool alt_code_is_own_event(const struct zmk_keycode_state_changed *ev) { return 
 
 bool alt_code_is_sending(void) { return busy; }
 
+/* 修飾キーそのもののキー入力なら、その番号（0〜7。左 Ctrl から右 Win）。そうでなければ -1 */
+static int explicit_mod_index(const struct zmk_keycode_state_changed *ev) {
+    if (ev->usage_page != HID_USAGE_KEY || ev->keycode < HID_USAGE_KEY_KEYBOARD_LEFTCONTROL ||
+        ev->keycode > HID_USAGE_KEY_KEYBOARD_RIGHT_GUI) {
+        return -1;
+    }
+    return ev->keycode - HID_USAGE_KEY_KEYBOARD_LEFTCONTROL;
+}
+
+uint8_t alt_code_explicit_mods(void) {
+    uint8_t mods = zmk_hid_get_explicit_mods();
+    // 預かっている修飾キーの「押す」「離す」を、PC 側で押されている数（held）に足して、通し終えたときの状態にする。
+    // 預かっている入力に出てこない修飾キーは、ZMK の状態のまま
+    int16_t delta[8] = {0};
+    bool touched[8] = {false};
+    k_spinlock_key_t key = k_spin_lock(&capture_lock);
+    for (size_t i = 0; i < captured_count; i++) {
+        const struct zmk_keycode_state_changed *c =
+            &captured[(captured_head + i) % MAX_CAPTURED].data;
+        const int m = explicit_mod_index(c);
+        if (m >= 0) {
+            delta[m] += c->state ? 1 : -1;
+            touched[m] = true;
+        }
+    }
+    for (int m = 0; m < 8; m++) {
+        if (!touched[m]) {
+            continue;
+        }
+        const struct zmk_keycode_state_changed probe = {
+            .usage_page = HID_USAGE_KEY,
+            .keycode = HID_USAGE_KEY_KEYBOARD_LEFTCONTROL + m,
+        };
+        const struct key_count *k = find_held(&probe);
+        WRITE_BIT(mods, m, (k != NULL ? k->count : 0) + delta[m] > 0);
+    }
+    k_spin_unlock(&capture_lock, key);
+    return mods;
+}
+
 /* 預かっている入力があれば、「離す」もその後ろに並べる（alt_code.h） */
 static bool keep_release_order;
 
@@ -351,8 +394,7 @@ static void start_capturing(void) {
  * all = false: 通し番号が mark より前の分だけ通す（次の送信の目印より前に届いた分）。預かるのは続ける。
  * 先頭を写してロックの外で通し、通し終えてから待ち行列から取り除いて held に数える。
  * その間に届いた入力は後ろに並ぶ。
- * どの入力も、預かったときに隠していた修飾キーを隠してから通す（MOD_MASK_REPLAY。通し終えたら戻す）。
- * 自分の隠す設定（mask_mods）は、呼ぶ前に戻しておくこと */
+ * どの入力も、預かったときの隠す設定だけを当てて通す（mod_mask_override。通し終えたら、使い手の設定に戻す） */
 static void release_captured(bool all, uint32_t mark) {
     while (true) {
         struct zmk_keycode_state_changed_event ev;
@@ -365,15 +407,15 @@ static void release_captured(bool all, uint32_t mark) {
                 captured_head = 0;
             }
             k_spin_unlock(&capture_lock, key);
-            mod_mask_set(MOD_MASK_REPLAY, 0);
+            mod_mask_override(false, 0);
             return;
         }
         ev = captured[captured_head];
         mask = captured_mask[captured_head];
         k_spin_unlock(&capture_lock, key);
 
-        // 預かったときと同じだけ隠す（変わるときは、その場で PC に知らせる。変わらなければ何も送らない）
-        mod_mask_set(MOD_MASK_REPLAY, mask);
+        // 預かったときの設定だけを当てる（変わるときは、その場で PC に知らせる。変わらなければ何も送らない）
+        mod_mask_override(true, mask);
         // 預かったところ（このモジュールの listener）の次から、残りの listener に通す
         ZMK_EVENT_RELEASE(ev);
 
@@ -640,8 +682,7 @@ static int alt_code_keycode_listener(const zmk_event_t *eh) {
         const size_t tail = (captured_head + captured_count) % MAX_CAPTURED;
         captured[tail] = copy_raised_zmk_keycode_state_changed(ev);
         // 通すときに当てる分: この入力を出した側（かな・記号の打鍵の列、&morph）が、いま隠している分
-        // （自分の分と、通している最中の分は入れない）
-        captured_mask[tail] = mod_mask_get(MOD_MASK_KANA) | mod_mask_get(MOD_MASK_MORPH);
+        captured_mask[tail] = mod_mask_input();
         captured_count++;
         captured_pushed++;
         ret = ZMK_EV_EVENT_CAPTURED;
