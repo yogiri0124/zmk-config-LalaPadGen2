@@ -1,4 +1,6 @@
-# 決まった打鍵の列を送る behavior（引数なし）。送る打鍵は keys に書く。
+# 打鍵の列を送る behavior（引数 2 つ）。送る打鍵は、割り当てのときに引数に詰めて書く（1 つに 3 つまで、合わせて 6 つまで。
+# dt-bindings/lalapad/seq.h の SQ(a, b, c)。使わないところは 0）: &seq_ime SQ(Z, DOT, Z) SQ(DOT, 0, 0)
+# 詰められるのは、キーボードのキーと、その左 Shift つき（LS(N1) など）。
 # ZMK 標準のマクロと違い、&kana_key と同じ送り方をする（かな配列モードの解除処理中は捨てる、
 # 送信キューが満杯なら残りを打ち切る、かなと同じキューに並ぶので追い越さない、送る間は押している Shift・Ctrl を隠す。Alt・Win は隠さない）。
 # かな配列モードでないときも使える。
@@ -9,13 +11,9 @@ description: Fixed key sequence sent through the kana output queue
 
 compatible: "zmk,behavior-kana-seq"
 
-include: zero_param.yaml
+include: two_param.yaml
 
 properties:
-  keys:
-    type: array
-    required: true
-    description: 順に1回ずつタップするキー（dt-bindings/zmk/keys.h の名前。LS(N9) のような修飾つきも可）
   ime-on:
     type: boolean
     description: >

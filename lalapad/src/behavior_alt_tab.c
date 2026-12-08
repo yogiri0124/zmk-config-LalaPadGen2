@@ -1,8 +1,9 @@
 /*
- * ウィンドウの切り替え behavior（zmk,behavior-alt-tab、引数なし）。
- * keymap で swap_next（Alt+Tab）・swap_prev（reverse を付けたもの。Alt+Shift+Tab）のインスタンスを作って使う。
+ * ウィンドウの切り替え behavior（zmk,behavior-alt-tab、引数 1 つ: 向き）。
+ * &swap SWAP_NEXT（Alt+Tab）・&swap SWAP_PREV（Alt+Shift+Tab）のように、向きを引数で選ぶ
+ * （dt-bindings/lalapad/swap.h）。
  *
- * 最初に押したときに Alt を押したままにして、Tab（reverse なら Shift+Tab）を送る。続けて押すたびに
+ * 最初に押したときに Alt を押したままにして、Tab（SWAP_PREV なら Shift+Tab）を送る。続けて押すたびに
  * Tab・Shift+Tab を送るので、Windows のウィンドウの切り替えの画面で、選ぶ先を進めたり戻したりできる。
  * 次のどれかで Alt を離す（選んでいるウィンドウに切り替わる）:
  * - 押し始めたときのレイヤーが解除された（&mo のレイヤーに置いて、そのレイヤーのキーを離したとき。Default は
@@ -40,15 +41,12 @@
 
 #include <dt-bindings/zmk/keys.h>
 
+#include <dt-bindings/lalapad/swap.h>
+
 #include "alt_code.h"
 #include "layer_lock.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
-
-struct behavior_alt_tab_config {
-    /* Shift+Tab を送る（逆方向） */
-    bool reverse;
-};
 
 /* Alt を押したままにしている */
 static bool active;
@@ -84,9 +82,7 @@ static void end_switch(void) {
 }
 
 static uint32_t tab_keycode(const struct zmk_behavior_binding *binding) {
-    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
-    const struct behavior_alt_tab_config *cfg = dev->config;
-    return cfg->reverse ? LS(TAB) : TAB;
+    return binding->param1 == SWAP_PREV ? LS(TAB) : TAB;
 }
 
 static int on_alt_tab_binding_pressed(struct zmk_behavior_binding *binding,
@@ -131,10 +127,6 @@ static int on_alt_tab_binding_released(struct zmk_behavior_binding *binding,
 static const struct behavior_driver_api behavior_alt_tab_driver_api = {
     .binding_pressed = on_alt_tab_binding_pressed,
     .binding_released = on_alt_tab_binding_released,
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-    // 引数なしの behavior として ZMK Studio から割り当てられるようにする
-    .get_parameter_metadata = zmk_behavior_get_empty_param_metadata,
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
 };
 
 /* 接続先が変わった: Alt を離す（ZMK は切り替えで PC へ送る状態を消すが、修飾キーの押した数は残るので、
@@ -185,10 +177,7 @@ ZMK_SUBSCRIPTION(behavior_alt_tab, zmk_layer_state_changed);
 ZMK_SUBSCRIPTION(behavior_alt_tab, zmk_endpoint_changed);
 
 #define ALT_TAB_INST(n)                                                                            \
-    static const struct behavior_alt_tab_config behavior_alt_tab_config_##n = {                   \
-        .reverse = DT_INST_PROP(n, reverse),                                                       \
-    };                                                                                             \
-    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, &behavior_alt_tab_config_##n, POST_KERNEL,        \
+    BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, NULL, POST_KERNEL,                                \
                             CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_alt_tab_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(ALT_TAB_INST)
