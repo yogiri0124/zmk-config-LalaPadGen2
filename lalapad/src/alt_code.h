@@ -13,6 +13,7 @@
 #include <zephyr/sys/util_macro.h>
 #include <zmk/behavior.h>
 #include <zmk/events/keycode_state_changed.h>
+#include <zmk/hid.h>
 
 /* alt_code_send に 1 回で渡せる文字の数 */
 #define ALT_CODE_SEND_MAX 4
@@ -36,7 +37,14 @@ bool alt_code_is_sending(void);
  * そのまま通す例外を使わない）。先に預けられたキーにかけてある修飾キーを、そのキーを追い越して離さないためのもの
  * （固定の behavior の「次のキーまで」が使う。「離す」を送る前後で on・off にする。システムワークキューから呼ぶ） */
 void alt_code_keep_release_order(bool on);
+/* 押している修飾キー（MOD_LSFT などの組み合わせ。キーにつけた修飾キーは入らない）。ZMK の
+ * zmk_hid_get_explicit_mods との違い: Alt コードが自分で送っている Alt は入らず、預かっていてまだ通していない
+ * 修飾キーの「押す」「離す」は入る（預かった入力を通し終えたときの、使う人が押している状態）。
+ * 押したときの修飾キーで動きを決めるもの（&morph・履歴）は、これを見る（送っている間に押した Shift も、押したものと
+ * して扱い、送っている Alt は、押していないものとして扱う）。どのスレッドから呼んでもよい */
+uint8_t alt_code_explicit_mods(void);
 #else
+static inline uint8_t alt_code_explicit_mods(void) { return zmk_hid_get_explicit_mods(); }
 static inline bool alt_code_is_own_event(const struct zmk_keycode_state_changed *ev) {
     return false;
 }

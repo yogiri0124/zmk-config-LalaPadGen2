@@ -13,12 +13,13 @@
  *   超えたところ。区切りでは、そこまでが送り終わるのを待ってから、続きを並べる（送信の列の目印
  *   kana_output_add_text_marker が処理され、Alt コードの送信が終わるまで）。
  *   制約: 区切りの後の分は、待っている間に打ったキー・かなより後になる（区切りのない文は、押したその場で全部並ぶ）。
- * - かな配列モードの解除処理中に押されたら、送らずに捨てる。送っている途中で解除が始まったとき・接続先が変わった
- *   ときは、残りを送らない。送信の列が満杯などで並べられなかったときも、残りを送らない（順番を守る）。
+ * - かな配列モードの解除処理中に押されたら、送らずに捨てる。押した後に解除が始まったとき（待っている間に解除処理が
+ *   終わっていても。待っている文も）・接続先が変わったときは、残りを送らない。送信の列が満杯などで並べられなかったときも、残りを送らない（順番を守る）。
  * - 送っている途中に押した &text は、MAX_PENDING 個まで後ろに並べ、順に送る。どの文も、押したときの接続先に送る
  *   （始めるまでに接続先が変わっていたら、送らない）。
  * - キーは、直前の文字の履歴（&ctx）に、ふつうのキーと同じ決まりで入れる（かな・漢字は送る側が入れる。
- *   Alt コードの文字は履歴を空にする）。
+ *   Alt コードの文字は履歴を空にする）。並べられなかったときは、履歴を空にする（kana_output_send_recorded）。
+ * - かな・漢字は、かな配列モードでないときは、その 1 文字だけ飛ばす（&kana_key・&kanji_key と同じ）。
  *
  * 状態はシステムワークキューで触る（behavior のコールバック、ワーク、送信の列の目印の処理）。
  */
@@ -40,9 +41,7 @@
 #include <dt-bindings/lalapad/text.h>
 
 #include "alt_code.h"
-#include "context.h"
 #include "kana_output.h"
-#include "kanji_chord.h"
 #include "kanji_output.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -116,11 +115,12 @@ enum run_state {
     RUN_AWAIT_MARKER,
 };
 
-/* 押された文 1 つ（押したときの出来事と、押したときの接続先） */
+/* 押された文 1 つ（押したときの出来事・接続先・かな配列モードの解除を始めた回数） */
 struct text_job {
     const struct text *text;
     struct zmk_behavior_binding_event event;
     struct zmk_endpoint_instance endpoint;
+    uint32_t exit_count;
 };
 
 static bool running;
@@ -212,13 +212,35 @@ static bool flush_keys(const uint32_t *keys, size_t *keys_len) {
         ime = KANA_IME_ALWAYS;
     }
     ime_done = true;
-    // 同時押しの判定で預かっているかなを、先に決めて送る（送るのも、履歴に入るのも、このキーより前にする）
-    kanji_chord_flush();
-    for (size_t i = 0; i < *keys_len; i++) {
-        context_record_key(keys[i]);
-    }
-    const int ret = kana_output_send_keys(&job.event, keys, *keys_len, ime);
+    // キーは、直前の文字の履歴（&ctx）に、ふつうのキーと同じ決まりで入れる（送れたときだけ）
+    const int ret = kana_output_send_recorded(&job.event, keys, *keys_len, ime, 0);
     *keys_len = 0;
+    if (ret < 0) {
+        LOG_WRN("Text: behavior queue busy/full (err %d), dropped the rest", ret);
+        return false;
+    }
+    return true;
+}
+
+/* かな・漢字 1 文字を、それぞれの送り方で並べる。false なら、並べられなかった（残りを送らない）。
+ * かな配列モードでないとき・知らない番号・その定義がないビルドでは、その 1 文字だけ飛ばす（何も送っていないので、
+ * 順番は崩れない） */
+static bool send_char(uint32_t token) {
+    int ret = -ENOTSUP;
+#if TEXT_HAS_KANA
+    if (is_kana(token)) {
+        ret = kana_output_send_kana(&job.event, TOKEN_ARG(token));
+    }
+#endif
+#if TEXT_HAS_KANJI
+    if (is_kanji(token)) {
+        ret = kanji_output_send(&job.event, TOKEN_ARG(token));
+    }
+#endif
+    if (ret == -EINVAL || ret == -EPERM || ret == -ENOTSUP) {
+        LOG_DBG("Text: skipped step 0x%08x (err %d)", token, ret);
+        return true;
+    }
     if (ret < 0) {
         LOG_WRN("Text: behavior queue busy/full (err %d), dropped the rest", ret);
         return false;
@@ -253,8 +275,10 @@ static void run(void) {
         k_work_schedule(&run_work, K_MSEC(POLL_MS));
         return;
     }
-    if (kana_mode_exiting() || !zmk_endpoint_instance_eq(zmk_endpoints_selected(), job.endpoint)) {
-        LOG_DBG("Text: kana mode exiting or endpoint changed, dropped the rest");
+    // 押した後に、かな配列モードの解除が始まった（待っている間に解除処理が終わっていても）か、接続先が変わった
+    if (kana_mode_exit_count() != job.exit_count ||
+        !zmk_endpoint_instance_eq(zmk_endpoints_selected(), job.endpoint)) {
+        LOG_DBG("Text: kana mode exited or endpoint changed, dropped the rest");
         finish();
         return;
     }
@@ -301,20 +325,10 @@ static void run(void) {
     while (cost < KEY_CHUNK && peek(&token) && !is_alt(token) && !is_wait(token)) {
         if (is_kana(token) || is_kanji(token)) {
             // かな・漢字は、それぞれの送り方で並べる（先に、たまったキーを並べる）
-            if (!flush_keys(keys, &keys_len)) {
+            if (!flush_keys(keys, &keys_len) || !send_char(token)) {
                 finish();
                 return;
             }
-#if TEXT_HAS_KANA
-            if (is_kana(token)) {
-                kana_output_send_kana(&job.event, TOKEN_ARG(token));
-            }
-#endif
-#if TEXT_HAS_KANJI
-            if (is_kanji(token) && kanji_output_send(&job.event, TOKEN_ARG(token)) < 0) {
-                LOG_DBG("Text: kanji was not sent");
-            }
-#endif
             cost += KANA_COST;
         } else if (is_key(token)) {
             keys[keys_len++] = token;
@@ -370,6 +384,7 @@ static int on_text_binding_pressed(struct zmk_behavior_binding *binding,
         .text = &texts[binding->param1],
         .event = event,
         .endpoint = zmk_endpoints_selected(),
+        .exit_count = kana_mode_exit_count(),
     };
     if (!running) {
         finish();

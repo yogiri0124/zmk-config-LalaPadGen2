@@ -443,9 +443,10 @@ static int context_listener(const zmk_event_t *eh) {
             return ZMK_EV_EVENT_BUBBLE;
         }
         // この listener は ZMK 本体の HID への反映より前に呼ばれるので、押している修飾キーは、このキーより前に
-        // 押されたもの。隠している修飾キー（&morph が 2 つ目のキーを出している間の Shift など）は、PC に届かないので除く
+        // 押されたもの（Alt コードが預かっている分も入れる。このキーも、その後ろに預けられる）。このキーにかかる
+        // 隠す設定の分（&morph が 2 つ目のキーを出している間の Shift など）は、PC に届かないので除く
         record_key(kc->usage_page, kc->keycode,
-                   kc->implicit_modifiers | (zmk_hid_get_explicit_mods() & ~mod_mask_current()),
+                   kc->implicit_modifiers | (alt_code_explicit_mods() & ~mod_mask_input()),
                    kc->timestamp);
         return ZMK_EV_EVENT_BUBBLE;
     }

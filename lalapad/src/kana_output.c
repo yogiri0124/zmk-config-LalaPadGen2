@@ -46,6 +46,7 @@
 #include <dt-bindings/zmk/hid_usage_pages.h>
 #include <dt-bindings/zmk/keys.h>
 
+#include "alt_code.h"
 #include "context.h"
 #include "kana_output.h"
 #include "kanji_chord.h"
@@ -278,6 +279,32 @@ static int queue_ime_on(const struct zmk_behavior_binding_event *event, enum kan
     return ret;
 }
 
+int kana_output_send_recorded(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
+                              size_t keys_len, enum kana_ime ime, uint32_t token) {
+    // 預かっているかなを先に決める（kana_output_send_keys の中でも決めるが、ここで決まった分の履歴が、
+    // 下で入れる履歴より前に入るのは、どちらでも同じ。失敗して空にするときも、先に決めておく）
+    kanji_chord_flush();
+    const int ret = kana_output_send_keys(event, keys, keys_len, ime);
+    if (ret < 0) {
+        context_reset();
+        return ret;
+    }
+    if ((alt_code_explicit_mods() & ~KANA_MASKED_MODS) != 0) {
+        // 隠さない修飾キー（Alt・Win）を押している: PC にはショートカットとして届くので、文字としては数えない
+        // （キーコードの出来事から履歴を取るときと同じ決まり）
+        context_reset();
+        return ret;
+    }
+    if (token != 0) {
+        context_record(token);
+        return ret;
+    }
+    for (size_t i = 0; i < keys_len; i++) {
+        context_record_key(keys[i]);
+    }
+    return ret;
+}
+
 int kana_output_send_keys(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
                           size_t keys_len, enum kana_ime ime) {
     kanji_chord_flush();
@@ -317,6 +344,8 @@ enum kana_off_stage {
 };
 
 static enum kana_off_stage off_stage = KANA_OFF_NONE;
+/* かな配列モードの解除を始めた回数（kana_mode_exit_count） */
+static uint32_t exit_count;
 static struct zmk_behavior_binding_event off_event;
 /* かなモードを抜けるときに、かな単打面といっしょに解除するレイヤー（keymap の &kana_sw の sub-layers） */
 static const zmk_keymap_layer_id_t *off_sub_layers;
@@ -454,6 +483,8 @@ bool kana_input_enabled(void) { return kana_active && off_stage == KANA_OFF_NONE
 
 bool kana_mode_exiting(void) { return off_stage != KANA_OFF_NONE; }
 
+uint32_t kana_mode_exit_count(void) { return exit_count; }
+
 /* かなのレイヤーがほかの操作（&to や &tog など）で解除されたら、かな配列モードも抜けたことにする。
  * そうしないと「かな配列モード中」のまま残り、次の KANA_SW_ON で入り直せなくなる。
  * IME はオンのまま残る（かな配列モードの解除の手順を通らないため）。解除処理中は、合図の処理に任せる。
@@ -535,6 +566,7 @@ void kana_mode_off(const struct zmk_behavior_binding_event *event, zmk_keymap_la
 
     // この時点から &kana_key の入力は受け付けない（レイヤー解除までの間の入力は捨てる）
     context_reset();
+    exit_count++;
     off_stage = KANA_OFF_SEND_IME_OFF;
     off_event = *event;
     off_sub_layers = sub_layers;

@@ -34,7 +34,7 @@
 | `CONFIG_INPUT_IQS9151_LOG_LEVEL` | `INPUT_LOG_LEVEL`（LOG有効時）/ `0` | `0..4` | ドライバログレベル | — / — |
 | `CONFIG_INPUT_IQS9151_INIT_PRIORITY` | `80` | `整数` | ドライバ初期化優先度 | — / — |
 | `CONFIG_INPUT_IQS9151_REPORT_TOUCH` | `n` | `y / n` | 触れた／離れたを `INPUT_BTN_TOUCH`（1／0）で送る（複製版で追加。オートマウスレイヤーが使う） | 共通 `y` |
-| `CONFIG_INPUT_IQS9151_REPORT_TOUCH_POSITION` | `n` | `y / y` | 触れ始めの 1 本目の指の位置を、`INPUT_BTN_TOUCH`（1）の直前に 1 回送る（複製版で追加。`INPUT_EV_ABS` の `INPUT_ABS_X`、続けて `INPUT_ABS_Y`。それぞれ解像度に対する千分率 0〜1000。トラックパッドの区画 `tp_zones` が使う。`CONFIG_INPUT_IQS9151_REPORT_TOUCH` が要る） |
+| `CONFIG_INPUT_IQS9151_REPORT_TOUCH_POSITION` | `n` | `y / n` | 触れ始めの 1 本目の指の位置を、`INPUT_BTN_TOUCH`（1）の直前に 1 回送る（複製版で追加。`INPUT_EV_ABS` の `INPUT_ABS_X`、続けて `INPUT_ABS_Y`。それぞれ解像度に対する千分率 0〜1000。トラックパッドの区画 `tp_zones` が使う。`CONFIG_INPUT_IQS9151_REPORT_TOUCH` が要る） | 共通 `y` |
 
 ## 2. Rotation
 
