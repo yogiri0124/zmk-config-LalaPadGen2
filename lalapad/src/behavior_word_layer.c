@@ -20,10 +20,11 @@
  * - キーコードだけ: 当てはまらないキーコードの「押す」が届いたら解除する（そのキーは、このレイヤーのキーとして
  *   出た後。urob/zmk-auto-layer（MIT。ZMK Contributors）の auto-layer と同じ）。
  * - 両方: 並べた位置のキーは続ける（そのキーが出すキーコードでは解除しない）。並べていない位置のキーは、
- *   このレイヤーのキーとして出て、出たキーコードで決める。キーコードがどのキーから出たかは、最後に押したキーの
- *   位置で見分ける（並べた位置のキーを押してから、次にキーを押すまでに届いたキーコードは、そのキーのものとする。
- *   こちらは、キーコードが出る前に位置を知る必要があるので、コンボ・hold-tap・キーマップより前にある、この
- *   ファイルの listener で見る）。
+ *   このレイヤーのキーとして出て、出たキーコードで決める。キーコードがどのキーから出たかは、キーコードの時刻で
+ *   引く（key_origin.c。押したキー位置の時刻が、そのキーの出すキーコードに渡る。コンボ・hold-tap が預かったキーも、
+ *   長押しで後から出る修飾キーも、押したキーの位置になる）。同じ時刻に押されたキーが 2 つ以上あるときは、全部が
+ *   並べた位置なら続ける。位置が引けないキーコード（マクロなど、後から自分の時刻で送るもの）は、キーコードで決める。
+ *   成立したコンボのキーコードは、最後に押したコンボのキーの位置のものになる。
  * 位置で見るのは、キーマップのキー（位置 0〜ZMK_KEYMAP_LEN-1。トラックパッドのクリック・ジェスチャーの位置を含む）の
  * 「押す」。このレイヤーを始めたキーの位置は、どちらにも数えない（もう一度押したときの解除や、長押しの引き継ぎは、
  * そのキーの behavior が行う。同じレイヤーの Num Word のキーをほかの位置にも置くなら、その位置も並べる）。
@@ -60,7 +61,6 @@
 #include <zmk/event_manager.h>
 #include <zmk/events/keycode_state_changed.h>
 #include <zmk/events/layer_state_changed.h>
-#include <zmk/events/position_state_changed.h>
 #include <zmk/hid.h>
 #include <zmk/keys.h>
 #include <zmk/keymap.h>
@@ -69,6 +69,7 @@
 #include <dt-bindings/zmk/modifiers.h>
 
 #include "alt_code.h"
+#include "key_origin.h"
 #include "layer_lock.h"
 #include "word_layer.h"
 
@@ -107,9 +108,6 @@ struct active_word_layer {
     const struct behavior_word_layer_config *config;
     /* 始めたキーの位置（位置では数えない） */
     uint32_t position;
-    /* 最後に押したキーが、続ける位置のキーだった（次にキーを押すまでに届くキーコードは、そのキーのものとして、
-     * 解除しない。位置とキーコードの両方を書いた定義で使う） */
-    bool position_continues;
 };
 
 static struct active_word_layer actives[MAX_ACTIVE];
@@ -269,20 +267,17 @@ void word_layer_position_resolved(uint32_t position) {
     }
 }
 
-/* キーマップのキーを押した（キーマップに届く前）: 位置とキーコードの両方で見る定義のレイヤーで、この後に届く
- * キーコードが、続ける位置のキーのものかを覚える */
-static void on_position_pressed(uint32_t position) {
-    for (int i = 0; i < MAX_ACTIVE; i++) {
-        struct active_word_layer *w = &actives[i];
-        if (!w->active || w->config->num_continue_positions == 0 || !w->config->by_keycode) {
-            continue;
+/* このキーコードは、続ける位置のキー（か、始めたキー）から出たか（位置とキーコードの両方で見る定義で使う） */
+static bool keycode_from_continue_position(const struct active_word_layer *w,
+                                           const struct zmk_keycode_state_changed *kc) {
+    uint32_t positions[KEY_ORIGIN_MAX];
+    const size_t n = key_origin_positions(kc->timestamp, positions);
+    for (size_t i = 0; i < n; i++) {
+        if (positions[i] != w->position && !position_listed(w->config, positions[i])) {
+            return false;
         }
-        if (position == w->position) {
-            // 始めたキー: もう一度押したときの解除・長押しの引き継ぎは、そのキーの behavior が行う
-            continue;
-        }
-        w->position_continues = position_listed(w->config, position);
     }
+    return n > 0;
 }
 
 /* キーコードの「押す」が届いた: キーコードで見る定義のレイヤーを、続けるか解除するか決める */
@@ -292,7 +287,8 @@ static void on_keycode_pressed(const struct zmk_keycode_state_changed *kc) {
         if (!w->active) {
             continue;
         }
-        if (positions_only(w->config) || w->position_continues) {
+        if (positions_only(w->config) ||
+            (w->config->num_continue_positions > 0 && keycode_from_continue_position(w, kc))) {
             // 位置だけの定義はキーコードを見ない。両方の定義では、続ける位置のキーが出したキーコードでは解除しない
             continue;
         }
@@ -303,13 +299,6 @@ static void on_keycode_pressed(const struct zmk_keycode_state_changed *kc) {
 }
 
 static int word_layer_listener(const zmk_event_t *eh) {
-    const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
-    if (pos != NULL) {
-        if (pos->state && pos->position < ZMK_KEYMAP_LEN) {
-            on_position_pressed(pos->position);
-        }
-        return ZMK_EV_EVENT_BUBBLE;
-    }
     const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
     if (kc != NULL) {
         if (kc->state && !alt_code_is_own_event(kc)) {
@@ -351,7 +340,6 @@ static int word_layer_listener(const zmk_event_t *eh) {
 }
 
 ZMK_LISTENER(behavior_word_layer, word_layer_listener);
-ZMK_SUBSCRIPTION(behavior_word_layer, zmk_position_state_changed);
 ZMK_SUBSCRIPTION(behavior_word_layer, zmk_keycode_state_changed);
 ZMK_SUBSCRIPTION(behavior_word_layer, zmk_layer_state_changed);
 

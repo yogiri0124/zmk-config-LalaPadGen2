@@ -17,6 +17,9 @@ target_sources_ifdef(CONFIG_ZMK_POSITION_RELAY app PRIVATE src/position_relay.c)
 # リーダーキー（&leader）は、中継のすぐ後に足す: 始まっている間のキー位置の出来事を、ほかのモジュール（と ZMK 本体）に
 # 渡さずに受け取るため
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_LEADER app PRIVATE src/behavior_leader.c)
+# キーコードの出どころのキー位置（Num Word・打鍵の記録が使う）は、キー位置の出来事を止める listener（中継・
+# リーダーキー）の後ろで、コンボ・hold-tap（ZMK 本体）より前に足す: 押した順に、時刻と位置を覚える
+target_sources_ifdef(CONFIG_LALAPAD_CENTRAL app PRIVATE src/key_origin.c)
 # 打鍵の記録（tp_keys の「打鍵中の誤タッチ」が使う）は、キーコードを預かる listener（Alt コード・キーの固定）より前に
 # 足す: 預けられて後から通し直される入力も、押した時点で 1 回だけ数えるため
 target_sources_ifdef(CONFIG_ZMK_TP_KEYS app PRIVATE src/typing_activity.c)
