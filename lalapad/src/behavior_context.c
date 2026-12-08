@@ -468,8 +468,10 @@ static inline void context_click(struct input_event *evt) {
     }
 }
 
-/* 受け取る関数は、デバイスごとに分ける（INPUT_CALLBACK_DEFINE は、関数の名前で登録を作るため） */
-#define CONTEXT_CLICK_CB(node)                                                                         static void _CONCAT(context_click_cb_, DT_DEP_ORD(node))(struct input_event *evt) {                    context_click(evt);                                                                            }                                                                                                  INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(node), _CONCAT(context_click_cb_, DT_DEP_ORD(node)));
+/* 受け取る関数は、デバイスごとに分ける（INPUT_CALLBACK_DEFINE は、関数の名前をそのまま貼り合わせて登録を作るので、
+ * 名前は、先に 1 つの語にしてから渡す） */
+#define CONTEXT_CLICK_DEFINE(node, name)                                                               static void name(struct input_event *evt) { context_click(evt); }                                  INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(node), name);
+#define CONTEXT_CLICK_CB(node)                                                                         CONTEXT_CLICK_DEFINE(node, _CONCAT(context_click_cb_, DT_DEP_ORD(node)))
 
 DT_FOREACH_STATUS_OKAY(zmk_behavior_mouse_key_press, CONTEXT_CLICK_CB)
 
