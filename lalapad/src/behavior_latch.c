@@ -38,8 +38,9 @@
  * 目印として並べ、状態を見る前には、列をそこまで処理し終えるのを待って、キーとクリックの前後を見分ける。
  * 中のキーが自分で出すクリック（中のキーが &mkp のとき）は、次のキーに数えない。
  * オンとオフの組の「次のキーまで」は、キーコードではなくキー位置で決める（中のキーが自分でキーコードを送る
- * ことがあるので。かなモードは IME のキーや、かなのローマ字を送る）: 次に押したキー位置を離したとき、その前に
- * 別のキー位置が押されたらそのときにやめる。
+ * ことがあるので。かなモードは IME のキーや、かなのローマ字を送る）: 次に押したキー位置を離したときにやめる。
+ * 離す前に押した別のキーにも、そのままかかる（オフのキーは、送り終えるまで時間がかかることがある。かなモードは
+ * 抜ける処理の間の入力を捨てるので、別のキーを押した時点でやめ始めると、そのキーが失われる）。
  * 時間では切らない。
  *
  * 次のときは、すべてオフにする:
@@ -56,7 +57,8 @@
  *
  * state-layer を付けた対象（オンとオフの組）は、そのレイヤーが有効かどうかをオンの印として使う: ほかのキーで
  * オフにされたら（レイヤーが解除されたら）状態もオフに戻し、ほかのキーでオンにされていたら、lock・off・once は
- * オフにする（かなモード: かな単打面のレイヤー）。
+ * オフにする（かなモード: かな単打面のレイヤー）。オンのキーを送ってもレイヤーが有効にならなかったときは、
+ * オンにならなかったものとして、状態をオフのままにする（かなモードは、送信待ちがあふれていると入らない）。
  *
  * 中のキーに渡すレイヤー: release-with-layer がなければ Default として渡す（combos・hold-tap の中のキーと同じ）。
  * 押したレイヤーの解除で自分から終わるキー（tp_ のキーなど）も、レイヤーを離した後まで続く。
@@ -282,6 +284,14 @@ static struct latch_slot *set_on(const struct latch_target *target,
     put_mark(LATCH_MARK_ARMED, slot->arm_seq);
 #endif
     invoke(slot, true, event->timestamp);
+    if (target->state_layer >= 0 && !zmk_keymap_layer_active(target->state_layer)) {
+        // オンのキーを送っても、オンの印のレイヤーが有効にならなかった: オンにならなかった（状態はオフのまま。
+        // 送っている間にレイヤーの解除で slot が空いたときも、ここで空け直すだけ）
+        slot->state = STATE_OFF;
+        slot->end_after_invoke = false;
+        slot->used = false;
+        return NULL;
+    }
     if (slot->end_after_invoke) {
         slot->end_after_invoke = false;
         set_off(slot, event->timestamp);
@@ -747,12 +757,12 @@ static int latch_listener(const zmk_event_t *eh) {
             if (!slot->used || slot->busy) {
                 continue;
             }
-            if (slot->state == STATE_APPLIED || slot->state == STATE_APPLIED_POS ||
-                used_by_click(slot)) {
+            if (slot->state == STATE_APPLIED || used_by_click(slot)) {
                 end_oneshot(slot, pos->timestamp);
             } else if (slot->state == STATE_PENDING && slot->target->pair &&
                        pos->position != slot->event.position) {
-                // 組の「次のキーまで」: このキー位置に使う（固定のキー自身の位置は数えない）
+                // 組の「次のキーまで」: このキー位置に使う（固定のキー自身の位置は数えない）。この位置を
+                // 離すまでは、別のキー位置を押してもやめない
                 slot->state = STATE_APPLIED_POS;
                 slot->key_position = pos->position;
             }
