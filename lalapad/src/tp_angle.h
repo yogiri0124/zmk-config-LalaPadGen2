@@ -20,6 +20,18 @@
  */
 bool tp_angle_exact(const struct device *dev, int32_t *dx, int32_t *dy, bool *frame_end);
 
+/*
+ * dev の、直前に通った動きの入力を、後ろの入力処理が捨てた（リスナーへ渡さない）。その入力が、後から流す分として
+ * ためた量を取り消す（捨てた動きの残りが、後からカーソル・スクロールへ流れないように）。
+ */
+void tp_angle_discard(const struct device *dev);
+
+/*
+ * dev の、直前に通った入力が、ためていた残りの分（前に通した動きの残り。もう回してある）の動きか。
+ * そうなら、後ろの入力処理は、変えたり捨てたりせずに通す。
+ */
+bool tp_angle_is_leftover(const struct device *dev);
+
 #else
 
 static inline bool tp_angle_exact(const struct device *dev, int32_t *dx, int32_t *dy,
@@ -28,6 +40,13 @@ static inline bool tp_angle_exact(const struct device *dev, int32_t *dx, int32_t
     ARG_UNUSED(dx);
     ARG_UNUSED(dy);
     ARG_UNUSED(frame_end);
+    return false;
+}
+
+static inline void tp_angle_discard(const struct device *dev) { ARG_UNUSED(dev); }
+
+static inline bool tp_angle_is_leftover(const struct device *dev) {
+    ARG_UNUSED(dev);
     return false;
 }
 

@@ -4,7 +4,8 @@
  * トラックパッドのモードのキー（zmk,behavior-tp。&tp TP_ARROW など）で、動きをキーに変えるモードを押している間だけ、トラックパッドの動きを
  * カーソル・スクロールの代わりに、決めておいたキー（behavior）の入力に変える。押していない間は何もせず通す。
  * トラックパッドのリスナーの入力処理の並びの、基準の角度（zmk,input-processor-tp-angle）のすぐ後に入れる
- * （回しているときは、動きの量を、入力の値ではなく tp_angle_exact から受け取る。組の最後の入力で、その組の全部）。
+ * （回しているときは、動きの量を、入力の値ではなく tp_angle_exact から受け取る。組の最後の入力で、その組の全部。
+ * 捨てた動きは tp_angle_discard で知らせ、基準の角度が流す残り（tp_angle_is_leftover）は、そのまま通す）。
  * - タップ・ジェスチャー（BTN_0〜7。trackpad_key_behaviors がキー位置 52〜67 に変える）より前で、押している間の
  *   タップ・ジェスチャーを捨てる（矢印を出そうと軽く触れただけで、クリックにならないように）。捨てたボタンは
  *   「離した」も捨てる。押す前から押されていたボタンの「離した」は通す。
@@ -1108,6 +1109,9 @@ static int tp_keys_handle_event(const struct device *dev, struct input_event *ev
         drop = true;
     } else if (s != NULL && event->type == INPUT_EV_KEY) {
         drop = handle_key(s, event, &queued);
+    } else if (s != NULL && tp_angle_is_leftover(event->dev)) {
+        // 基準の角度が、前に通した動きの残りを流している: 組・触れ方に数えずに、そのまま通す
+        drop = false;
     } else if (s != NULL) {
         // 組の続き（X の後の Y、横ホイールの後の縦ホイール）でなければ、前の組の続きが届かなかった。新しい組として扱う
         if (s->in_frame &&
@@ -1139,6 +1143,10 @@ static int tp_keys_handle_event(const struct device *dev, struct input_event *ev
     // 進むため。動きは値を 0 にしてもスクロールの端数が足されることがあり、ボタンは値を 0 にすると「離した」になる）。
     // INPUT_BTN_TOUCH は書き換えずに止めるだけにする（レイヤーごとの上書きの中では空のレポートが 1 回出るが、害はない。
     // オートマウスレイヤーが入力デバイスから直接受け取る「触れている」を、呼ばれる順番に頼らずに守るため）
+    if (event->type == INPUT_EV_REL) {
+        // 基準の角度が、この動きの残りを後から流さないように
+        tp_angle_discard(event->dev);
+    }
     if (event->type == INPUT_EV_REL || event->code != INPUT_BTN_TOUCH) {
         event->type = INPUT_EV_MSC;
         event->value = 0;
