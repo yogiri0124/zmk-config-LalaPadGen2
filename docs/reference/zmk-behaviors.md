@@ -75,7 +75,7 @@
 | `&bootloader` | 0 | ブートローダーに入る（書き込み待ち） |
 | `&soft_off` | 0 | 電源オフ。追加の有効化設定が必要（公式の Soft Off ページ参照） |
 | `&ext_power EP_ON` / `EP_OFF` / `EP_TOG` | 1 | 外部電源出力の制御。有効化設定が必要 |
-| `&studio_unlock` | 0 | ZMK Studio のロック解除（このリポジトリは `CONFIG_ZMK_STUDIO_LOCKING=n`） |
+| `&studio_unlock` | 0 | ZMK Studio のロック解除。**このキーボードは未使用**（ZMK Studio を入れていない） |
 | `&bl BL_ON` / `BL_OFF` / `BL_TOG` / `BL_INC` / `BL_DEC` / `BL_CYCLE` | 1 | バックライト。**このキーボードは未使用** |
 | `&bl BL_SET 値` | 2 | バックライトの明るさを指定（値が必須）。**未使用** |
 | `&rgb_ug RGB_TOG` など | 1 | RGB アンダーグロー。**このキーボードは未使用**（LED は rgbled_widget） |
@@ -177,7 +177,7 @@
 | compatible | keymap での名前 | 引数 | 主なプロパティ | 働き |
 | --- | --- | --- | --- | --- |
 | `zmk,behavior-kana` | `kana_key` | 1（`KN_…` `KE_…`。`dt-bindings/kana/kana.h`） | `tap-ms` `wait-ms`（既定 5）、`ime-resync-ms`（既定 1000） | かな1文字のローマ字、Space・Enter・Backspace・Esc・Tab を送信キューで順に送る |
-| `zmk,behavior-kanji` | `kanji_key` | 1（`KJ_…`。`dt-bindings/kana/kanji.h`。1〜675） | `tap-ms` `wait-ms`（既定 5）、`ime-resync-ms`（既定 1000）、`chord-ms`（既定 40。かなキーの同時押しとみなす時間。0 で同時押しを使わない。最初の `kanji_key` の値を使う） | 漢字の番号の符号（`;`＋英字 2 文字）を、かなと同じ送信キューで送る（PC 側のローマ字テーブルが漢字に変える。かなモードの間だけ働く。ZMK Studio の一覧にはビルドしたときの表の漢字が出る。表は `docs/google-ime/kanji.tsv`、`docs/tools/gen_kanji.py` で作る。表の「同時押し」の列に書いたかなのキーを同時に押しても、その漢字を送る（lalapad/src/kanji_chord.c。レイヤーを使わない）） |
+| `zmk,behavior-kanji` | `kanji_key` | 1（`KJ_…`。`dt-bindings/kana/kanji.h`。1〜675） | `tap-ms` `wait-ms`（既定 5）、`ime-resync-ms`（既定 1000）、`chord-ms`（既定 40。かなキーの同時押しとみなす時間。0 で同時押しを使わない。最初の `kanji_key` の値を使う） | 漢字の番号の符号（`;`＋英字 2 文字）を、かなと同じ送信キューで送る（PC 側のローマ字テーブルが漢字に変える。かなモードの間だけ働く。表は `docs/google-ime/kanji.tsv`、`docs/tools/gen_kanji.py` で作る。表の「同時押し」の列に書いたかなのキーを同時に押しても、その漢字を送る（lalapad/src/kanji_chord.c。レイヤーを使わない）） |
 | `zmk,behavior-kana-mode` | `kana_sw` | 1（`KANA_SW_ON` `KANA_SW_OFF`） | `layer`（必須。かな単打面の番号）、`sub-layers`（抜けるときにいっしょに解除するレイヤー）、`tap-ms` `wait-ms` | かなモードのオン・オフ（IME とかなレイヤーの切り替え） |
 | `zmk,behavior-kana-seq` | `seq` | 2（打鍵を 3 つずつ詰めた値。`SQ(a, b, c)`。1 つ目の引数は `SQ_IME(a, b, c)` でも書ける。`dt-bindings/lalapad/seq.h`。使わないところは 0） | `tap-ms` `wait-ms` `ime-resync-ms` | 送る打鍵は引数で選ぶ（`&seq SQ_IME(Z, DOT, Z) SQ(DOT, 0, 0)`、`&seq SQ(LPAR, RPAR, LEFT) 0`。詰められるのはキーボードのキーと、その左 Shift つき）。決まった打鍵の列を、かなと同じ送信キューで送る。`SQ_IME` で書くと、かなモードでないとき、打つ前に毎回 IME オンを送る |
 | `zmk,behavior-alt-code` | `alt` | 2（1 文字目と 2 文字目の文字コード。日本語 Windows では Shift_JIS。2 文字目が 0 なら 1 文字だけ。1 つ目を `ALT_PAIR(…)`・`ALT_BACK(回数, …)` で包むと、送り終えた後に ← を送る。`dt-bindings/lalapad/alt.h`） | `commit-ime`、`tap-ms` `wait-ms`、`multi-tap-ms` `multi-wait-ms`（2 文字送るときの時間。既定 10）、`ime-wait-ms` | 送る文字は引数で選ぶ（`&alt 0x8E9E 0`、`&alt ALT_PAIR(0x8167) 0x8168`）。Windows の Alt コードで文字を送る（先に並んでいるかななどの送信を待ってから送る。送信中のほかのキー入力は預かり、送り終えてから届いた順に通す。押すと Num Word を終える） |
@@ -194,5 +194,4 @@
 | `zmk,input-processor-scroll-snap-gate` | `zip_scroll_snap_gate_R` `_L`（dtsi） | 0 | `processor`（必須） | `scroll-snap` を書いたモード（`&tp TP_SNAP`）を押している間だけ、スクロールスナップにイベントを渡す |
 | `zmk,input-processor-tp-keys` | `zip_tp_keys`（`behaviors/tp_keys.dtsi`） | 0 | — | キーを送るモード（`&tp TP_ARROW` など）を押している間、トラックパッドの動きをキーに変える。リスナーの入力処理の並びの先頭に入れる |
 
-- 引数なし（0）の behavior（`lock_clear`）は、ZMK Studio から選べるよう `zmk_behavior_get_empty_param_metadata` を返す。
-- `kana_sync`（`behaviors/kana.dtsi`）は送信キューの処理完了の合図に使う内部用で、keymap には書かない（ZMK Studio の一覧には出るが、割り当てられない）。
+- `kana_sync`（`behaviors/kana.dtsi`）は送信キューの処理完了の合図に使う内部用で、keymap には書かない。

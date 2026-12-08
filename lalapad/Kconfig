@@ -86,22 +86,6 @@ config ZMK_LAYER_IDS
       keymap のレイヤーのノードに付けたラベル（layer_id_7: KANA_LAYER { ... } の 7）を、レイヤーの見分けの番号として
       使う（lalapad/src/layer_ids.c）。キー位置の送信で、レイヤー ID ごとの番号をアプリに知らせる。
 
-config ZMK_LAYER_IDS_MIGRATE
-    bool "Move ZMK Studio's saved changes to follow layers when the keymap's layers are reordered"
-    default y
-    depends on ZMK_LAYER_IDS && ZMK_KEYMAP_SETTINGS_STORAGE
-    help
-      キーマップでレイヤーを並べ替え・足し・消しして書き込んだとき、ZMK Studio で保存した変更（キー・レイヤーの名前・
-      順番）を、見分けの番号で同じレイヤーに付け替える。
-
-config ZMK_LAYER_IDS_MIGRATE_MAX
-    int "Saved keys that can be moved at once"
-    default 256
-    depends on ZMK_LAYER_IDS_MIGRATE
-    help
-      付け替えのために読み出せる、ZMK Studio で保存したキーの数（1 件 12 バイトの RAM を使う）。超えたときは、
-      保存した変更を消す（Studio の「Restore Stock Settings」と同じ）。
-
 config ZMK_KEY_STREAM
     bool "Send key position events to the host over a vendor raw HID (USB and BLE)"
     depends on LALAPAD_CENTRAL

@@ -62,7 +62,7 @@ target_sources_ifdef(CONFIG_ZMK_TP_KEYS app PRIVATE
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_TP app PRIVATE
   src/behavior_tp.c
 )
-# レイヤーの見分けの番号と、ZMK Studio で保存した変更の付け替え
+# レイヤーの見分けの番号
 target_sources_ifdef(CONFIG_ZMK_LAYER_IDS app PRIVATE src/layer_ids.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM app PRIVATE src/key_stream.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM_USB app PRIVATE src/key_stream_usb.c)

@@ -12,7 +12,7 @@ properties:
     required: true
     description: >
       かな単打面のレイヤー番号（keymap の behaviors にある kana_sw の定義に layer = <...>; と書く）。
-      KANA_SW_OFF は、かな配列モードでないのにこのレイヤーが（Studio の &tog などで）有効なときも、
+      KANA_SW_OFF は、かな配列モードでないのにこのレイヤーが（&tog などで）有効なときも、
       このレイヤーと sub-layers を解除する
   sub-layers:
     type: array

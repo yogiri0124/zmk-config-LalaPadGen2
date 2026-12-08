@@ -94,8 +94,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define AUTO_MOUSE_INIT_PRIORITY 99
 
 struct auto_mouse_config {
-    /* 有効にするレイヤーの ID（keymap の宣言順の番号。&mo などと同じく ID として扱うので、ZMK Studio でレイヤーの
-     * 順番を入れ替えても同じレイヤーを指す）と、解除までの時間（0 なら時間では解除しない） */
+    /* 有効にするレイヤーの ID（keymap の宣言順の番号。&mo などと同じ）と、解除までの時間（0 なら時間では解除しない） */
     zmk_keymap_layer_id_t layer;
     uint32_t timeout_ms;
     int32_t require_prior_idle_ms;

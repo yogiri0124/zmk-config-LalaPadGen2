@@ -37,11 +37,11 @@ Claude Code（編集担当）と Codex（レビュー担当）の両者がこの
   - 修正に上記の変更が必要と判断した場合は、勝手に変更せず理由を報告する。
 - GUIツール「LaLapad-Gen2-Editor」と併用している。エディタ管理のマクロ（`&mc0`〜）とタップダンス（`&td0`〜）は、定義・参照・番号の対応を一体で扱い、頼まれない限り書き換えない。
 - レイヤーの頭に付いているラベル `layer_id_<番号>:`（例: `layer_id_7: KANA_LAYER {`）は、レイヤーの**見分けの番号**（README の「レイヤーの見分けの番号」）。
-  ファームウェアは「同じ番号＝同じレイヤー」として、ZMK Studio で保存した変更を付け替える。キーマップのレイヤーを編集するときは、次を守る:
+  PC のアプリ（キー位置の送信の相手）とキーマップのエディタ Noxrix は「同じ番号＝同じレイヤー」として扱う。キーマップのレイヤーを編集するときは、次を守る:
   - 既存のレイヤーの番号を変えない・外さない・詰め直さない（名前を変えても、並べ替えても、番号はそのまま）。
   - レイヤーを並べ替えるときは、ラベルごと動かす。
   - レイヤーを足すときは、キーマップの git の履歴に**一度も出ていない番号**（1〜255）を付ける。消したレイヤーの番号は使い回さない
-    （実機が覚えていると、消したレイヤーの Studio の変更が新しいレイヤーに付く）。使った番号は次で確かめる:
+    （アプリが、消したレイヤーと新しいレイヤーを同じレイヤーとして扱う）。使った番号は次で確かめる:
     `git log --all -p --format= -G "layer_id_[0-9]" -- config/lalapadgen2.keymap | grep -E "^[+-]" | grep -oE "layer_id_[0-9]+" | sort -Vu`
     ふつうは、今までに使ったいちばん大きい番号の次を付ける（キーマップのエディタ Noxrix も同じ決まりで付ける）。
   - ラベルは全部のレイヤーに付ける（一部だけ・同じ番号が 2 つ・1 つのレイヤーに 2 つは、ビルドが止まる）。
@@ -120,7 +120,7 @@ Claude Code（編集担当）と Codex（レビュー担当）の両者がこの
 - **combos**
   - `key-positions` が 0〜67 の範囲か。同じコンボ内での位置の重複、同じキー集合・同じ有効レイヤーでの競合がないか。
 - **.conf**
-  - 変更した Kconfig シンボルが採用中の ZMK・モジュールに存在するか。CI ログに Kconfig の警告が出ていないか。左右の `.conf` と共通 `.conf` の重複・上書きに注意する（左が central）。親機でしか使わない設定（右＝子機では無効になり警告が出るもの、keymap を処理する親機だけで使うもの。例: ZMK Studio、behavior queue の大きさ）は `config/lalapadgen2_left.conf` に置く。
+  - 変更した Kconfig シンボルが採用中の ZMK・モジュールに存在するか。CI ログに Kconfig の警告が出ていないか。左右の `.conf` と共通 `.conf` の重複・上書きに注意する（左が central）。親機でしか使わない設定（右＝子機では無効になり警告が出るもの、keymap を処理する親機だけで使うもの。例: behavior queue の大きさ）は `config/lalapadgen2_left.conf` に置く。
 - **依頼との一致**
   - 依頼以外の変更（空白整形だけの大量差分を含む）が混ざっていないか。
   - 編集範囲外のファイルが変更されていないか。
@@ -153,7 +153,7 @@ Claude Code（編集担当）と Codex（レビュー担当）の両者がこの
 - push 成功後、workflow・ブランチ・イベント・コミットで絞り込んで run を特定する。
   例：`gh run list --workflow build.yml --branch <branch> --commit <SHA> --event push --json databaseId,headSha,status,conclusion`
 - run がまだ現れない場合は待つ。10分以内に現れなければ止めて報告する。取得した run の `headSha` が対象 SHA と一致することを確かめる。
-- `gh run watch <id> --exit-status` の成功に加えて、`build.yaml` の全ビルド対象（右＋rgbled_adapter、左＋rgbled_adapter＋studio-rpc-usb-uart、settings_reset）のジョブが成功していることを確認する。キャンセル・スキップ・欠落は成功扱いにしない。
+- `gh run watch <id> --exit-status` の成功に加えて、`build.yaml` の全ビルド対象（右＋rgbled_adapter、左＋rgbled_adapter、settings_reset）のジョブが成功していることを確認する。キャンセル・スキップ・欠落は成功扱いにしない。
 - run ID と URL を記録する。
 
 ## マージと成果物
@@ -166,5 +166,5 @@ Claude Code（編集担当）と Codex（レビュー担当）の両者がこの
 ## 報告
 
 - ダウンロードできたことは、実機への書き込みや動作の成功を意味しない。報告には「CI 合格」と「実機未確認」を分けて書き、変更したキー位置・レイヤーごとに実機で確認すべき動作を挙げる。
-- ZMK Studio が有効なため、実機に Studio で保存した設定が残っていると新しいキーマップが反映されないことがある。キーマップを変更したときは、必要に応じて Studio の「Restore Stock Settings」を行うよう報告に添える（settings_reset の書き込みを無条件には勧めない）。
+- ZMK Studio は使わない（ファームウェアに入れていない。`lalapad/src/layer_ids.c` が、有効にしたビルドを止める）。キーマップは、書き込んだキーマップのファイルどおりに動く（settings_reset の書き込みを無条件には勧めない）。
 - `&bt BT_CLR` / `BT_CLR_ALL`、`&bootloader`、`&sys_reset` の割り当てを変更した場合は、誤操作の可能性を報告に明記する。

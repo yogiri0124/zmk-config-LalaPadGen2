@@ -3,7 +3,7 @@
 
 - lalapad/include/dt-bindings/kana/kanji.h
     keymap で使う名前（`#define KJ_HI 1` など）。`&kanji_key KJ_HI` のように書く。
-    あわせて、名前と出力の一覧 KANJI_LIST（ZMK Studio の一覧に漢字を出すため。Noxrix も読む）と、数 KJ_COUNT。
+    あわせて、名前と出力の一覧 KANJI_LIST（キーマップのエディタ Noxrix が読む）と、数 KJ_COUNT。
     かなキーの同時押しの一覧 KANJI_CHORDS（lalapad/src/kanji_chord.c が使う）と、数 KJ_CHORD_COUNT。
 - docs/google-ime/romantable.txt の漢字の行
     符号（「;」＋英字 2 文字）を漢字に変える、Mozkey のローマ字テーブルの行。
@@ -15,8 +15,7 @@
 
 表を変えたら、このスクリプトを実行し、romantable.txt を Mozkey に読み込み直す。
 kanji.h が変わったとき（名前を足した・変えた・消したとき、名前の番号を変えたとき、同時押しを変えたとき）は、
-ファームウェアのビルドと書き込みも要る（キーボードはビルドしたときの番号の符号と同時押しの組み合わせを使うため。
-ZMK Studio で番号で割り当てたキーは、Studio で番号を直す）。
+ファームウェアのビルドと書き込みも要る（キーボードはビルドしたときの番号の符号と同時押しの組み合わせを使うため）。
 """
 
 from __future__ import annotations
@@ -171,8 +170,8 @@ def make_header(rows: list[Row]) -> str:
             lines.append(f"#define {r.name} {r.kanji_id} /* {comment} */")
     lines += [
         "",
-        "/* 表にある漢字の数と、名前・出力の一覧（behavior_kanji.c が ZMK Studio の一覧を作るのに使う。Noxrix も読む）。",
-        " * 出力を変えただけなら、ファームウェアを書き換えなくても入る漢字は変わるが、Studio に出る文字は書き換えるまで前のまま */",
+        "/* 表にある漢字の数と、名前・出力の一覧（キーマップのエディタ Noxrix が読む。ファームウェアには入らない）。",
+        " * 出力を変えただけなら、ファームウェアを書き換えなくても入る漢字は変わる */",
         f"#define KJ_COUNT {len(rows)}",
     ]
     lines += macro_lines("KANJI_LIST(ENTRY)", [f'ENTRY({r.name}, "{c_string(r.output)}")' for r in rows])

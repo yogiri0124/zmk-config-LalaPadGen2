@@ -38,10 +38,6 @@ static int on_lock_clear_binding_released(struct zmk_behavior_binding *binding,
 static const struct behavior_driver_api behavior_lock_clear_driver_api = {
     .binding_pressed = on_lock_clear_binding_pressed,
     .binding_released = on_lock_clear_binding_released,
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
-    // 引数なしの behavior として ZMK Studio から割り当てられるようにする
-    .get_parameter_metadata = zmk_behavior_get_empty_param_metadata,
-#endif // IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
 };
 
 #define LOCK_CLEAR_INST(n)                                                                         \
