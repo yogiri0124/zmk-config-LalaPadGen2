@@ -1,0 +1,34 @@
+# トラックパッドの基準の角度の表。keymap のルートに 1 つだけ置く。子ノード 1 つが 1 件:
+#   pad = "right";            使うトラックパッド（"left"・"right"。書かなければ両方）
+#   layers = <KANA_LAYER>;    このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも）
+#   angle = <15>;             角度（度）。指を動かした向きを、時計回りに回す量（負の数は <(-15)> と書く）
+# 当てはまるものがいくつもあるときは、先に書いたものを使う（レイヤーを書いたものを先に、いつでも使うものを後に書く）。
+# どれも当てはまらなければ 0 度（回さない）。
+# 角度は、触れ始めたときに決めて、指を離して次に触れるまで（離した後の慣性を含む）変えない。
+# カーソル・スクロール・動きをキーに変えるモード・一筆書きの全部に効く。区画の位置（触れ始めの場所）は回さない。
+# 実際に回すのは、トラックパッドのリスナーの先頭に入れた zmk,input-processor-tp-angle。
+
+description: Trackpad reference angles (rotate trackpad movement per pad and per layer)
+
+compatible: "zmk,tp-angles"
+
+child-binding:
+  description: 角度 1 件
+  properties:
+    pad:
+      type: string
+      default: "both"
+      enum:
+        - "both"
+        - "left"
+        - "right"
+      description: 使うトラックパッド（右は、分割の通信で届くもの）
+    layers:
+      type: array
+      description: このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも）
+    angle:
+      type: int
+      required: true
+      description: >
+        角度（度。-360〜360。負の数は <(-15)> と書く）。指を動かした向きを時計回りに回す量。
+        例: 指を右へまっすぐ動かしたつもりでカーソルが右上へ流れるなら、正の角度にする

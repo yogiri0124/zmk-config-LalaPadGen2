@@ -18,17 +18,22 @@
 #include <zmk/behavior.h>
 #include <zmk/keymap.h>
 
-/* bindings の並び（動かした量で送るモード）: 1 本指を上・下・左・右へ動かしたとき、2 本指を上・下・左・右へ
- * 動かしたとき（どちらも指を動かした向き。2 本指はスクロールの向きではない） */
-#define TP_KEYS_BINDINGS_LEN 8
-#define TP_KEYS_CURSOR_FIRST 0
-#define TP_KEYS_SCROLL_FIRST 4
-/* 1 本指・2 本指それぞれの数（上・下・左・右の順） */
-#define TP_KEYS_DIRS 4
+/* bindings の並び（動かした量で送るモード）: 1 本指を動かしたときの分、続けて 2 本指を動かしたときの分（どちらも
+ * 指を動かした向き。2 本指はスクロールの向きではない）。それぞれ、4 方向なら 上・下・左・右 の 4 つ、8 方向なら、
+ * 続けて 右上・右下・左上・左下 の 8 つ。全部で 8 つ（4 方向）か 16（8 方向）。モードの中の表は、どれも同じ数 */
+#define TP_KEYS_DIRS4 4
+#define TP_KEYS_DIRS8 8
 #define TP_KEYS_UP 0
 #define TP_KEYS_DOWN 1
 #define TP_KEYS_LEFT 2
 #define TP_KEYS_RIGHT 3
+#define TP_KEYS_UP_RIGHT 4
+#define TP_KEYS_DOWN_RIGHT 5
+#define TP_KEYS_UP_LEFT 6
+#define TP_KEYS_DOWN_LEFT 7
+/* 斜めの 4 つの向きのビット（見分ける斜めの向きを持つのに使う） */
+#define TP_KEYS_DIAGONALS                                                                          \
+    (BIT(TP_KEYS_UP_RIGHT) | BIT(TP_KEYS_DOWN_RIGHT) | BIT(TP_KEYS_UP_LEFT) | BIT(TP_KEYS_DOWN_LEFT))
 
 /* 左右のトラックパッド（左は親機につないだもの、右は分割の通信で届くもの） */
 #define TP_KEYS_SIDE_LEFT 0
@@ -36,7 +41,7 @@
 #define TP_KEYS_SIDES 2
 
 enum tp_keys_kind {
-    /* 動かした量に応じて、その向きの binding を送る（bindings が 8 つのモード） */
+    /* 動かした量に応じて、その向きの binding を送る（bindings が 8 つか 16 のモード） */
     TP_KEYS_KIND_MOTION,
     /* 描いた向きの並びで binding を送る（strokes のあるモード） */
     TP_KEYS_KIND_STROKE,
@@ -55,13 +60,17 @@ struct tp_keys_mode {
     enum tp_keys_kind kind;
     const struct tp_keys_table *tables;
     size_t num_tables;
-    /* 表の 1 つの側の数。MOTION: TP_KEYS_BINDINGS_LEN。STROKE: strokes と同じ数 */
+    /* 表の 1 つの側の数。MOTION: dirs の 2 倍（1 本指の分、2 本指の分）。STROKE: strokes と同じ数 */
     size_t num_bindings;
+    /* MOTION: 1 本指・2 本指それぞれの向きの数（TP_KEYS_DIRS4 か TP_KEYS_DIRS8） */
+    uint8_t dirs;
     /* MOTION: 1 回送るのに必要な動きの量（トラックパッドの生の値）。1 本指・2 本指 */
     uint16_t cursor_step;
     uint16_t scroll_step;
-    /* STROKE: 向きの並び（dt-bindings/lalapad/tp_keys.h の TP_STROKEn）と、1 つの向きとみなす動きの量 */
+    /* STROKE: 向きの並び（dt-bindings/lalapad/tp_keys.h の TP_STROKEn）、並びのどれかに出てくる斜めの向き
+     * （TP_KEYS_DIAGONALS のビット。見分ける斜め）、1 つの向きとみなす動きの量 */
     const uint16_t *strokes;
+    uint8_t stroke_diagonals;
     uint16_t stroke_step;
     /* 押してから離すまで、離してから次を押すまでの時間 (ms) */
     uint16_t tap_ms;

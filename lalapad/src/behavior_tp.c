@@ -39,32 +39,43 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define TP_MODE_IS_STROKE(node) DT_NODE_HAS_PROP(node, strokes)
 /* 動きをキーに変えるモードか（strokes か、モードの直下に bindings・left-bindings・right-bindings がある） */
 #define TP_MODE_HAS_KEYS(node) UTIL_OR(TP_MODE_IS_STROKE(node), TP_KEYS_HAS_DEFAULT(node))
-/* 表の 1 つの側の数（一筆書きは strokes と同じ数、ほかは 8 つ） */
+/* 表の 1 つの側の数（一筆書きは strokes と同じ数、ほかは、モードの直下の既定に書いた数＝8 つか 16） */
 #define TP_MODE_NUM(node)                                                                          \
-    COND_CODE_1(TP_MODE_IS_STROKE(node), (DT_PROP_LEN(node, strokes)), (TP_KEYS_BINDINGS_LEN))
+    COND_CODE_1(TP_MODE_IS_STROKE(node), (DT_PROP_LEN(node, strokes)),                             \
+                (TP_KEYS_SIDE_LEN(node, left_bindings)))
 #define TP_MODE_NAME(node, kind) _CONCAT(_CONCAT(tp_mode_, kind), DT_DEP_ORD(node))
 
-/* strokes の 1 つの値が描ける並びか（3 bit ずつ下の桁から詰めて 1〜4 つ。各向きは 1〜4、隣り合う向きは違う） */
-#define TP_STROKE_GROUP(v, i) (((v) >> (3 * (i))) & 7)
-#define TP_STROKE_DIR_OK(v, i) (TP_STROKE_GROUP(v, i) >= 1 && TP_STROKE_GROUP(v, i) <= 4)
+/* strokes の 1 つの値が描ける並びか（4 bit ずつ下の桁から詰めて 1〜4 つ。各向きは 1〜8、隣り合う向きは違う） */
+#define TP_STROKE_GROUP(v, i) (((v) >> (4 * (i))) & 0xF)
+#define TP_STROKE_DIR_OK(v, i) (TP_STROKE_GROUP(v, i) >= 1 && TP_STROKE_GROUP(v, i) <= 8)
 #define TP_STROKE_VALID(v)                                                                         \
-    (((v) >> 12) == 0 && TP_STROKE_DIR_OK(v, 0) &&                                                 \
+    (((v) >> 16) == 0 && TP_STROKE_DIR_OK(v, 0) &&                                                 \
      (TP_STROKE_GROUP(v, 1) == 0                                                                   \
-          ? ((v) >> 3) == 0                                                                        \
+          ? ((v) >> 4) == 0                                                                        \
           : (TP_STROKE_DIR_OK(v, 1) && TP_STROKE_GROUP(v, 1) != TP_STROKE_GROUP(v, 0) &&           \
              (TP_STROKE_GROUP(v, 2) == 0                                                           \
-                  ? ((v) >> 6) == 0                                                                \
+                  ? ((v) >> 8) == 0                                                                \
                   : (TP_STROKE_DIR_OK(v, 2) && TP_STROKE_GROUP(v, 2) != TP_STROKE_GROUP(v, 1) &&   \
                      (TP_STROKE_GROUP(v, 3) == 0 || (TP_STROKE_DIR_OK(v, 3) &&                     \
                                                      TP_STROKE_GROUP(v, 3) != TP_STROKE_GROUP(v, 2))))))))
 #define TP_STROKE_ELEM_OK(i, node) && TP_STROKE_VALID(DT_PROP_BY_IDX(node, strokes, i))
+/* strokes の 1 つの値に出てくる斜めの向き（TP_KEYS_DIAGONALS のビット。向きの値 5〜8 が、TP_KEYS_UP_RIGHT〜） */
+#define TP_STROKE_GROUP_DIAGONAL(v, i)                                                             \
+    (TP_STROKE_GROUP(v, i) >= 5 ? BIT(TP_STROKE_GROUP(v, i) - 1) : 0)
+#define TP_STROKE_ELEM_DIAGONALS(i, node)                                                          \
+    | TP_STROKE_GROUP_DIAGONAL(DT_PROP_BY_IDX(node, strokes, i), 0)                                \
+    | TP_STROKE_GROUP_DIAGONAL(DT_PROP_BY_IDX(node, strokes, i), 1)                                \
+    | TP_STROKE_GROUP_DIAGONAL(DT_PROP_BY_IDX(node, strokes, i), 2)                                \
+    | TP_STROKE_GROUP_DIAGONAL(DT_PROP_BY_IDX(node, strokes, i), 3)
+#define TP_MODE_STROKE_DIAGONALS(node)                                                             \
+    (0 LISTIFY(DT_PROP_LEN(node, strokes), TP_STROKE_ELEM_DIAGONALS, (), node))
 
 /* 一筆書きのモードの strokes の確認と配列 */
 #define TP_MODE_STROKES_DEFINE(node)                                                               \
     BUILD_ASSERT(DT_PROP_LEN(node, strokes) > 0 &&                                                 \
                      (1 LISTIFY(DT_PROP_LEN(node, strokes), TP_STROKE_ELEM_OK, (), node)),         \
-                 "tp-modes: each stroke must be TP_STROKE1..4 of TP_UP/DOWN/LEFT/RIGHT, "          \
-                 "with no two same directions in a row");                                          \
+                 "tp-modes: each stroke must be TP_STROKE1..4 of TP_UP/DOWN/LEFT/RIGHT and the "   \
+                 "four diagonals, with no two same directions in a row");                                          \
     static const uint16_t TP_MODE_NAME(node, strokes)[] = DT_PROP(node, strokes);
 
 /* 動きをキーに変えるモードの、表と設定 */
@@ -78,15 +89,21 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
     BUILD_ASSERT(DT_PROP(node, tap_ms) >= 0 && DT_PROP(node, tap_ms) <= UINT16_MAX,                \
                  "tp-modes: tap-ms must be 0..65535");                                             \
     IF_ENABLED(TP_MODE_IS_STROKE(node), (TP_MODE_STROKES_DEFINE(node)))                            \
+    BUILD_ASSERT(TP_MODE_IS_STROKE(node) || TP_MODE_NUM(node) == 2 * TP_KEYS_DIRS4 ||              \
+                     TP_MODE_NUM(node) == 2 * TP_KEYS_DIRS8,                                       \
+                 "tp-modes: bindings must have 8 entries (4 directions) or 16 (8 directions)");    \
     TP_KEYS_TABLES_DEFINE(node, TP_MODE_NAME(node, tables), TP_MODE_NUM(node))                     \
     static const struct tp_keys_mode TP_MODE_NAME(node, keys) = {                                  \
         .kind = COND_CODE_1(TP_MODE_IS_STROKE(node), (TP_KEYS_KIND_STROKE), (TP_KEYS_KIND_MOTION)), \
         .tables = TP_MODE_NAME(node, tables),                                                      \
         .num_tables = ARRAY_SIZE(TP_MODE_NAME(node, tables)),                                      \
         .num_bindings = TP_MODE_NUM(node),                                                         \
+        .dirs = COND_CODE_1(TP_MODE_IS_STROKE(node), (0), (TP_MODE_NUM(node) / 2)),                \
         .cursor_step = DT_PROP(node, cursor_step),                                                 \
         .scroll_step = DT_PROP(node, scroll_step),                                                 \
         .strokes = COND_CODE_1(TP_MODE_IS_STROKE(node), (TP_MODE_NAME(node, strokes)), (NULL)),    \
+        .stroke_diagonals =                                                                        \
+            COND_CODE_1(TP_MODE_IS_STROKE(node), (TP_MODE_STROKE_DIAGONALS(node)), (0)),           \
         .stroke_step = DT_PROP(node, stroke_step),                                                 \
         .tap_ms = DT_PROP(node, tap_ms),                                                           \
     };
