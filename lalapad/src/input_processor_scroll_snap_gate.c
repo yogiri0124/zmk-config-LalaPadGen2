@@ -1,7 +1,8 @@
 /*
  * スクロールスナップの入り口の入力処理 (zmk,input-processor-scroll-snap-gate)。
  *
- * zmk,behavior-scroll-snap-hold（keymap の scr_snap_hold）のキーを押している間だけ、
+ * スナップがオンの間（トラックパッドのモードのキー &tp で、scroll-snap を書いたモードを押している間。
+ * scroll_snap_gate.h）だけ、
  * processor プロパティで指定した入力処理（zmk,input-processor-scroll-snap。2本指スクロールを
  * 縦か横のどちらかにそろえる）にイベントを渡す。押していない間は何もせず、そのまま通す。
  * レイヤーを使わずにスナップのオン・オフを切り替えるためのもの。
@@ -11,12 +12,25 @@
 
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
 #include <drivers/input_processor.h>
 
 #include "scroll_snap_gate.h"
 
-// behavior だけのとき（入力処理のノードがないとき）に未使用の警告を出さない
-#if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
+/* 押している数（複数のキーで押していても正しく数える）。入力スレッドからも読むので atomic で持つ */
+static atomic_t hold_count;
+
+void scroll_snap_gate_hold(bool on) {
+    if (on) {
+        atomic_inc(&hold_count);
+        return;
+    }
+    // 押した分だけ戻す（0 より小さくはしない）
+    atomic_val_t count = atomic_get(&hold_count);
+    while (count > 0 && !atomic_cas(&hold_count, count, count - 1)) {
+        count = atomic_get(&hold_count);
+    }
+}
 
 /* 初期化の優先度。渡し先の入力処理（processor プロパティ）より後にする必要がある
  * （Zephyr のビルド時チェック）。初期化する状態は持たない */
@@ -29,7 +43,7 @@ struct scroll_snap_gate_config {
 static int scroll_snap_gate_handle_event(const struct device *dev, struct input_event *event,
                                          uint32_t param1, uint32_t param2,
                                          struct zmk_input_processor_state *state) {
-    if (!scroll_snap_gate_is_active()) {
+    if (atomic_get(&hold_count) <= 0) {
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
@@ -49,5 +63,3 @@ static struct zmk_input_processor_driver_api scroll_snap_gate_driver_api = {
                           SCROLL_SNAP_GATE_INIT_PRIORITY, &scroll_snap_gate_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(SCROLL_SNAP_GATE_INST)
-
-#endif // DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)

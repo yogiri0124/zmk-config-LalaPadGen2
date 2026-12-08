@@ -1,0 +1,11 @@
+# トラックパッドのモードのキー（引数 1 つ: モードの番号）。押している間だけ、トラックパッドの働きを変える。
+# 何に変えるかは、モードの一覧（zmk,tp-modes の子ノード。番号は書いた順に 0 から）から引数で選ぶ:
+#   &tp TP_SLOW（カーソル低速）、&tp TP_ARROW（動きを矢印キーに）
+# モードを足すときは、一覧に 1 つ足すだけ（キーの定義は足さない）。固定するときは、固定のキーの対象にする
+# （zmk,latch-targets に param-bindings = <&tp>; の対象を 1 つ。&lock LT_TP TP_DIAL）。
+
+description: Hold to change what the trackpad does (the mode is chosen by the parameter)
+
+compatible: "zmk,behavior-tp"
+
+include: one_param.yaml

@@ -1,7 +1,7 @@
 /*
  * トラックパッドをキー操作に変える入力処理 (zmk,input-processor-tp-keys)。
  *
- * keymap の zmk,behavior-tp-keys・zmk,behavior-tp-stroke のキーを押している間だけ、トラックパッドの動きを
+ * トラックパッドのモードのキー（zmk,behavior-tp。&tp TP_ARROW など）で、動きをキーに変えるモードを押している間だけ、トラックパッドの動きを
  * カーソル・スクロールの代わりに、決めておいたキー（behavior）の入力に変える。押していない間は何もせず通す。
  * トラックパッドのリスナーの入力処理の並びの先頭に入れる。
  * - タップ・ジェスチャー（BTN_0〜7。trackpad_key_behaviors がキー位置 52〜67 に変える）より前で、押している間の
@@ -12,12 +12,12 @@
  *
  * - 送るものは、モードの定義の表（子ノード）から、モードのキーを押したときに有効だったレイヤーと、動かした
  *   トラックパッドの左右で決める（resolve。表の書き方は tp_keys.h）。右は zmk,input-split で届くトラックパッド。
- * - zmk,behavior-tp-keys: 指を動かした量 step ごとに、その向きの binding を 1 回送る（矢印キー、ダイヤルなど）。
+ * - 動かした量で送るモード（bindings が 8 つ）: 指を動かした量 step ごとに、その向きの binding を 1 回送る（矢印キー、ダイヤルなど）。
  *   向きは指を動かした向き（2 本指も、スクロールの向きではなく指の向き）。動き始めの向きで縦か横かを決め、
  *   指が触れ直す・離れるか、モードのキーを押す・離すまで変えない（斜めに動いても混ざらない）。
  *   送るのが追いつかないとき、待っている分は MAX_PENDING_STEPS までにする（指を止めた後に長く出続けないように）。
  *   逆向きに動かしたら、まだ送っていない分は捨てる。
- * - zmk,behavior-tp-stroke: 1 本指で描いた向きの並び（最大 4 つ）を覚え、指を離したとき（または先にキーを
+ * - 一筆書きのモード（strokes）: 1 本指で描いた向きの並び（最大 4 つ）を覚え、指を離したとき（または先にキーを
  *   離したとき）に、並びが一致する binding を 1 回送る。どれにも一致しなければ何もしない。
  * - 指を離した後の慣性による動き（触れているかはドライバの INPUT_BTN_TOUCH で知る）は、キーにしない。
  *   変えた触れ方の後の慣性は、モードのキーを先に離していても捨てる（カーソルやスクロールが残って動かないように）。
@@ -50,8 +50,8 @@
  * システムワークキューだけで触る前提のため）ので、送るものを列に預けてワークで送る。送るワークの予約も
  * システムワークキューだけで行う（入力スレッドから予約し直すと、押してから離すまでの待ち時間が飛ぶため）。
  * 押した behavior は、その binding を書いた表のレイヤー（既定ならモードのキーを押したときのレイヤー）と、モードの
- * キーの位置で呼ぶ（keymap のキーと同じく、&swap などが、そのレイヤーの解除で終わるように）。
- * まだ押していない分は、そのレイヤーが解除されていたら捨てる（解除の後に &swap を
+ * キーの位置で呼ぶ（keymap のキーと同じく、&carry などが、そのレイヤーの解除で終わるように）。
+ * まだ押していない分は、そのレイヤーが解除されていたら捨てる（解除の後に &carry を
  * 押し直して、Alt が押されたままにならないように）。動かした量で送る分は、そのモードのキーの押し方が
  * 終わっていても捨てる（一筆書きはキーを離して決めることがあるので捨てない）。押した分は必ず離す。
  */
@@ -220,7 +220,7 @@ static const struct tp_keys_table *table_for_layer(const struct tp_keys_mode *mo
 /* 表の index 番目に送るもの。モードのキーを押したときに有効だったレイヤーを上から見て、そのレイヤーの表を使う。
  * &trans なら下のレイヤーの表、最後に既定（layers のない表）を見る。どれも &trans なら NULL。
  * *layer には、送るときのレイヤー（表のレイヤー。既定ならモードのキーを押したレイヤー）を入れる
- * （keymap のキーと同じく、そのレイヤーの解除で &swap などが終わり、まだ送っていない分は捨てる） */
+ * （keymap のキーと同じく、そのレイヤーの解除で &carry などが終わり、まだ送っていない分は捨てる） */
 static const struct zmk_behavior_binding *resolve(const struct held_mode *hm, uint8_t side,
                                                   size_t index, int *layer) {
     const struct tp_keys_mode *mode = hm->mode;
@@ -433,8 +433,8 @@ static K_WORK_DEFINE(kick_work, kick_work_cb);
 
 /* ---- モードのキー（システムワークキュー） ---- */
 
-static void mode_pressed(const struct tp_keys_mode *mode,
-                         const struct zmk_behavior_binding_event *event) {
+void tp_keys_mode_pressed(const struct tp_keys_mode *mode,
+                          const struct zmk_behavior_binding_event *event) {
     bool full = false;
     k_spinlock_key_t key = k_spin_lock(&lock);
     if (held_len < MAX_HELD_MODES) {
@@ -473,8 +473,8 @@ static void mode_pressed(const struct tp_keys_mode *mode,
     }
 }
 
-static void mode_released(const struct tp_keys_mode *mode,
-                          const struct zmk_behavior_binding_event *event) {
+void tp_keys_mode_released(const struct tp_keys_mode *mode,
+                           const struct zmk_behavior_binding_event *event) {
     bool queued = false;
     k_spinlock_key_t key = k_spin_lock(&lock);
     for (size_t i = held_len; i > 0; i--) {
@@ -503,20 +503,6 @@ static void mode_released(const struct tp_keys_mode *mode,
     }
 }
 
-int tp_keys_binding_pressed(struct zmk_behavior_binding *binding,
-                            struct zmk_behavior_binding_event event) {
-    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
-    mode_pressed(dev->config, &event);
-    return ZMK_BEHAVIOR_OPAQUE;
-}
-
-int tp_keys_binding_released(struct zmk_behavior_binding *binding,
-                             struct zmk_behavior_binding_event event) {
-    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
-    mode_released(dev->config, &event);
-    return ZMK_BEHAVIOR_OPAQUE;
-}
-
 /* レイヤーが解除されたら、そのレイヤーで押したモードを終える（描きかけの一筆書きは捨てる。システムワークキュー） */
 static int tp_keys_layer_listener(const zmk_event_t *eh) {
     const struct zmk_layer_state_changed *ev = as_zmk_layer_state_changed(eh);
@@ -543,9 +529,6 @@ static int tp_keys_layer_listener(const zmk_event_t *eh) {
 
 ZMK_LISTENER(tp_keys, tp_keys_layer_listener);
 ZMK_SUBSCRIPTION(tp_keys, zmk_layer_state_changed);
-
-// 入力処理は、zmk,input-processor-tp-keys のノードがあるときだけ（behavior だけのときに未使用の警告を出さない）
-#if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
 
 /* ---- 入力処理（入力スレッド。以下もロックを取った状態で呼ぶ） ---- */
 
@@ -848,7 +831,7 @@ static int tp_keys_handle_event(const struct device *dev, struct input_event *ev
 #if WATCH_SPLIT_LINK
 /* 右（子機）との接続が切れた。ZMK が右のキーを離す処理（システムワークキューのワーク）より先に、その場で行う
  * （Zephyr 3.5 では、このコールバックもシステムワークキューで呼ばれる）:
- * - 印を付ける（右のモードのキーが離されたときに、描きかけの一筆書きを送らない。mode_released）
+ * - 印を付ける（右のモードのキーが離されたときに、描きかけの一筆書きを送らない。tp_keys_mode_released）
  * - 右のトラックパッドの分は「離れた」が届かないまま止まるので、離れたとみなし、描きかけの一筆書きと動きの端数を
  *   捨てる。切れる前に届いていて、まだ処理されていない動きは、離した直後の慣性として扱う（モードのキーを
  *   押していればキーにせず、ふつうの慣性と同じく、キーに変えた触れ方の後ならカーソルも動かさない）。
@@ -892,5 +875,3 @@ static struct zmk_input_processor_driver_api tp_keys_driver_api = {
                           CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &tp_keys_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(TP_KEYS_IP_INST)
-
-#endif // DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)

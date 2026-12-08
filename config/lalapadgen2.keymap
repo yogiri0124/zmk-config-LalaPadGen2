@@ -7,10 +7,9 @@
 #include <dt-bindings/zmk/pointing.h>
 #include <behaviors/kana.dtsi>
 #include <dt-bindings/kana/kanji.h>
-#include <dt-bindings/lalapad/cursor_slow.h>
+#include <dt-bindings/lalapad/alt.h>
 #include <dt-bindings/lalapad/latch.h>
 #include <dt-bindings/lalapad/seq.h>
-#include <dt-bindings/lalapad/swap.h>
 #include <dt-bindings/lalapad/tp_keys.h>
 #include <dt-bindings/lalapad/tp_positions.h>
 
@@ -33,17 +32,21 @@
 // （足すときは、latch_targets の最後に足して、ここに次の番号を足す。途中に入れると番号がずれる）
 #define LT_KP        0   // キー（&kp）。引数: キーコード（&lock LT_KP LSHFT）
 #define LT_MKP       1   // クリック（&mkp）。引数: ボタン（&lock LT_MKP LCLK）
-#define LT_MO        2   // レイヤー（&mo）。引数: レイヤー
+#define LT_LAYER     2   // レイヤー（&lyr_hold）。引数: レイヤー（&lock LT_LAYER MOUSE_LAYER）
 #define LT_MMV       3   // カーソルの移動（&mmv）。引数: MOVE_UP など
 #define LT_MSC       4   // スクロール（&msc）。引数: SCRL_DOWN など
 #define LT_NUM       5   // 数字レイヤー（&num_hold）。引数: レイヤー
 #define LT_KANA_KEY  6   // かな・編集用のキー（&kana_key）。引数: KE_BSPC など
-#define LT_CUR_SLOW  7   // カーソル低速（&cur_slow_hold）。引数は使わない（0 を書く。以下同じ）
-#define LT_SCR_SNAP  8   // スクロールスナップ（&scr_snap_hold）
-#define LT_TP_ARROW  9   // トラックパッドで矢印（&tp_arrow）
-#define LT_TP_DIAL   10  // トラックパッドでダイヤル（&tp_dial）
-#define LT_TP_DRAW   11  // トラックパッドで一筆書き（&tp_draw）
-#define LT_KANA      12  // かなモード（&kana_sw KANA_SW_ON / KANA_SW_OFF）
+#define LT_TP        7   // トラックパッドのモード（&tp）。引数: 下の TP_（&lock LT_TP TP_DIAL）
+#define LT_KANA      8   // かなモード（&kana_sw KANA_SW_ON / KANA_SW_OFF）。引数は使わない（0 を書く）
+
+// トラックパッドのモードのキー（&tp）で選ぶモードの番号。下の tp_modes の子ノードの順番と同じ
+// （足すときは、tp_modes の最後に足して、ここに次の番号を足す）
+#define TP_SLOW      0   // カーソル低速（1/3）
+#define TP_SNAP      1   // スクロールスナップ（2 本指スクロールを縦か横のどちらかにそろえる）
+#define TP_ARROW     2   // 矢印: 1 本指で ←→↑↓、2 本指で上下が PgUp・PgDn、左右が Home・End
+#define TP_DIAL      3   // ダイヤル: 音量・タブ・ウィンドウの切り替え・仮想デスクトップ
+#define TP_DRAW      4   // 一筆書き: 描いた向きの並びでキーを送る
 
 // &mt・&lt: 短く押してから 200ms 以内にもう一度押し続けると、長押しにせずタップを押し続ける（Space の連続入力など）。
 // &mt は今どこにも置いていない（エディタで置いたときの既定）
@@ -74,28 +77,97 @@
 / {
     // 固定のキーで選べる対象の一覧（自作モジュール lalapad/ の zmk,latch-targets）。番号は上の LT_ と同じ順番。
     // 対象を足すと、&hold・&lock・&on・&off・&once のどれでも使える（キーの定義は足さない）。
-    // - bindings = <キー>;           押している間だけ効くキー（引数は使わない）
     // - param-bindings = <&kp>;      押している間だけ効く、引数 1 つのキー（引数は割り当てのときに選ぶ）
+    // - bindings = <キー>;           押している間だけ効くキー（引数は使わない）
     // - bindings = <オンのキー>, <オフのキー>;   オンにするキーとオフにするキーの組
     // 中のキーが &mkp の対象は、同じボタンのクリックを押したときにもやめる
     latch_targets {
         compatible = "zmk,latch-targets";
         lt_kp { param-bindings = <&kp>; };
         lt_mkp { param-bindings = <&mkp>; };
-        lt_mo { param-bindings = <&mo>; };
+        // レイヤー: 固定している間は、&mo のキーを離しても、オートマウスレイヤーの時間切れでも切れない。
+        // かなのレイヤーの固定は、かなモードを抜けるとやめる（引数のレイヤーが解除されたら、状態もオフに戻す）
+        lt_layer { param-bindings = <&lyr_hold>; param-is-state-layer; };
         lt_mmv { param-bindings = <&mmv>; };
         lt_msc { param-bindings = <&msc>; };
         lt_num { param-bindings = <&num_hold>; };
         lt_kana_key { param-bindings = <&kana_key>; };
-        lt_cur_slow { bindings = <&cur_slow_hold>; };
-        lt_scr_snap { bindings = <&scr_snap_hold>; };
-        lt_tp_arrow { bindings = <&tp_arrow>; };
-        lt_tp_dial { bindings = <&tp_dial>; };
-        lt_tp_draw { bindings = <&tp_draw>; };
+        lt_tp { param-bindings = <&tp>; };
         // かなモード: かな単打面のレイヤーが有効かどうかを、オンの印に使う（ほかのキーで入れ切りしても状態が合う）
         lt_kana {
             bindings = <&kana_sw KANA_SW_ON>, <&kana_sw KANA_SW_OFF>;
             state-layer = <KANA_LAYER>;
+        };
+    };
+
+    // トラックパッドのモードの一覧（自作モジュール lalapad/ の zmk,tp-modes）。番号は上の TP_ と同じ順番。
+    // &tp モード で、押している間だけトラックパッドの働きを変える（固定するときは &lock LT_TP モード など）。
+    // モードを足すと、&tp でも固定のキーでも使える（キーの定義は足さない）。モードに書けること（組み合わせて書ける）:
+    // - cursor-slow;   カーソルを遅くする（割合は lalapadgen2.dtsi の &zip_cursor_slow の引数。1/3）
+    // - scroll-snap;   2 本指スクロールを縦か横のどちらかにそろえる（lalapadgen2.dtsi の &zip_scroll_snap_gate_R / _L）
+    // - bindings（8 つ）: トラックパッドの動きを、カーソル・スクロールの代わりにキーの入力に変える
+    //   （押している間のタップ・ジェスチャーは捨てる。実際の処理は lalapadgen2.dtsi のリスナーに入れた &zip_tp_keys）。
+    //   1 本指を上・下・左・右へ動かしたとき、2 本指を上・下・左・右へ動かしたとき
+    //   （2 本指も指を動かした向き。スクロールの向きではない）。4 つとも &trans にした側は、変えずにカーソル（スクロール）のまま。
+    //   動き始めの向きで縦か横かを決め、指が触れ直す・離れるか、モードのキーを押す・離すまで変えない。
+    //   *-step は 1 回送るのに必要な動きの量（トラックパッドの生の値。速度の設定には影響されない）。
+    // - strokes と bindings: 押したまま 1 本指で線を描き、指（またはキー）を離すと、描いた向きの並びに合うものを送る。
+    //   strokes（向きの並び）は全レイヤー共通。bindings は strokes と同じ数・同じ順番。
+    // モードの直下の bindings はどのレイヤーでも使う既定。レイヤーごとに変えるときは、モードの子ノード（表）に
+    // layers（使うレイヤー）と bindings を書き足す（モードのキーを押したときに有効なレイヤーを上から見て、表のあるレイヤーの
+    // 表を使う。表の &trans は下のレイヤーの表、最後に既定を見る）。左右のトラックパッドで変えるときは
+    // left-bindings・right-bindings に書く。例: num { layers = <SECONDARY_LAYER>; bindings = <...>; };
+    tp_modes {
+        compatible = "zmk,tp-modes";
+        tp_slow { cursor-slow; };
+        tp_snap { scroll-snap; };
+        // 矢印: 1 本指で ←→↑↓、2 本指で上下が PgUp・PgDn、左右が Home・End
+        tp_arrow {
+            bindings
+                = <&kp UP>, <&kp DOWN>, <&kp LEFT>, <&kp RIGHT>
+                , <&kp PG_UP>, <&kp PG_DN>, <&kp HOME>, <&kp END>
+                ;
+            cursor-step = <150>;
+            scroll-step = <300>;
+        };
+        // ダイヤル: 1 本指で上下が音量、左右がタブ（Ctrl+Shift+Tab・Ctrl+Tab）。
+        // 2 本指で上下がウィンドウの切り替え（指を上へ Alt+Shift+Tab・下へ Alt+Tab。このキーを押したレイヤーが切れるか
+        // （マウスレイヤーなら、キーとトラックパッドから手を離して 350ms 後）、ほかのキーを押すと、選んだウィンドウに
+        // 切り替わる）、左右が仮想デスクトップ（Ctrl+Win+←・→）
+        tp_dial {
+            bindings
+                = <&kp C_VOL_UP>, <&kp C_VOL_DN>, <&kp LC(LS(TAB))>, <&kp LC(TAB)>
+                , <&carry LALT LS(TAB)>, <&carry LALT TAB>, <&kp LC(LG(LEFT))>, <&kp LC(LG(RIGHT))>
+                ;
+            cursor-step = <300>;
+            scroll-step = <300>;
+        };
+        // 一筆書き: ← 戻る、→ 進む、↑ 新しいタブ、↓ 再読み込み、↓→ タブを閉じる、↓← 閉じたタブを開き直す、
+        // ↑← 前のタブ、↑→ 次のタブ、→↓ シークレットウィンドウ
+        tp_draw {
+            strokes = <
+                TP_STROKE1(TP_LEFT)
+                TP_STROKE1(TP_RIGHT)
+                TP_STROKE1(TP_UP)
+                TP_STROKE1(TP_DOWN)
+                TP_STROKE2(TP_DOWN, TP_RIGHT)
+                TP_STROKE2(TP_DOWN, TP_LEFT)
+                TP_STROKE2(TP_UP, TP_LEFT)
+                TP_STROKE2(TP_UP, TP_RIGHT)
+                TP_STROKE2(TP_RIGHT, TP_DOWN)
+                >;
+            bindings
+                = <&kp LA(LEFT)>
+                , <&kp LA(RIGHT)>
+                , <&kp LC(T)>
+                , <&kp F5>
+                , <&kp LC(W)>
+                , <&kp LC(LS(T))>
+                , <&kp LC(LS(TAB))>
+                , <&kp LC(TAB)>
+                , <&kp LC(LS(N))>
+                ;
+            stroke-step = <300>;
         };
     };
 
@@ -166,15 +238,20 @@
             bindings = <&kp>, <&kp>;
         };
 
-        // ===== カスタムキー（エディタで使いたいレイヤーに割り当てる） =====
-        // 名前の頭で種類を分けている（hold・lock・on・off・once: 固定、cur_: カーソル、lock_: 固定の解除、swap: ウィンドウの切り替え、scr_: スクロール、lyr_: レイヤー、num_: Num Word、link_: Chrome のリンク、tp_: トラックパッドでキー操作、seq・seq_ime: 記号・カッコ、alt・alt_pair: Alt コードで送る文字、kana_: かな）。
-        // display-name は ZMK Studio の一覧とキーの上に出る名前（キーの上は 9 文字まで）。
+        // ===== カスタムキー（使いたいレイヤーに割り当てる） =====
+        // 定義は種類ごとに 1 つで、中身は割り当てのときの引数で選ぶ（対象・文字・モードごとにキーを定義しない）:
+        //   hold・lock・on・off・once: 固定     lock_clear: 固定の解除     lyr_hold: レイヤーの固定（固定のキーの対象）
+        //   tp: トラックパッドのモード           carry: 修飾キーを押したままキーを続けて送る（Alt+Tab など）
+        //   seq: 打鍵の並び（記号・カッコ）      alt: Alt コードで送る文字   kana_: かな    num_: Num Word    link_: Chrome のリンク
+        // display-name は、キーの上に出す短い名前（9 文字まで）。
 
         // --- 固定（自作モジュール lalapad/ の zmk,behavior-latch） ---
         // 形ごとのキーが 1 つずつあり、何に効かせるかは引数で選ぶ: &形 対象 引数（対象は上の LT_。引数を使わない対象には 0）。
-        //   &lock LT_KP LSHFT   Left Shift を固定        &lock LT_KP RSHFT   Right Shift を固定（左右どちらも、どのキーも）
-        //   &lock LT_MKP LCLK   左クリックを固定          &once LT_MO 2       レイヤー 2 を次のキーまで
-        //   &on LT_TP_DIAL 0    ダイヤルをオンにするだけ    &lock LT_KANA 0     かなモードの入れ切り
+        //   &lock LT_KP LSHFT          Left Shift を固定（RSHFT なら右。左右どちらも、どのキーも）
+        //   &lock LT_MKP LCLK          左クリックを固定
+        //   &lock LT_LAYER MOUSE_LAYER マウスレイヤーを固定     &once LT_LAYER 2    レイヤー 2 を次のキーまで
+        //   &on LT_TP TP_DIAL          ダイヤルをオンにするだけ   &lock LT_TP TP_SLOW カーソル低速の入れ切り
+        //   &lock LT_KANA 0            かなモードの入れ切り
         // 状態（オフ・次のキーまで・固定）は対象と引数の組ごとに 1 つで、どの形のキーからも同じ状態を見る
         // （&on で固定したものを &off・&lock でやめられる）。押している間だけ効くキーは、指で押し続けているのと同じ状態にする。
         // 接続先（USB・Bluetooth）を切り替えたときと、lock_clear を押したときは、すべてやめる。
@@ -217,56 +294,49 @@
             lock-on-repeat;
         };
 
-        // --- cur_: カーソル低速（1/3） ---
-        // 押している間、カーソル低速（旧 SLOW）
-        cur_slow_hold: cur_slow_hold {
-            compatible = "zmk,behavior-cursor-slow";
-            display-name = "Slow Hold";
-            #binding-cells = <0>;
-            mode = <CURSOR_SLOW_HOLD>;
-        };
-
-        // --- lock_: 固定の解除（自作モジュール lalapad/ の zmk,behavior-lock-clear） ---
-        // 固定をすべてやめる: 固定のキー（&hold・&lock・&on・&once）でオンにしたもの全部と次のキーまでの待ち、
-        // レイヤーの固定（lyr_lock）
+        // --- lock_clear: 固定の解除（自作モジュール lalapad/ の zmk,behavior-lock-clear） ---
+        // 固定をすべてやめる: 固定のキー（&hold・&lock・&on・&once）でオンにしたもの全部と、次のキーまでの待ち
         lock_clear: lock_clear {
             compatible = "zmk,behavior-lock-clear";
             display-name = "Lock Clr";
             #binding-cells = <0>;
         };
 
-        // --- swap: ウィンドウの切り替え（Alt+Tab。自作モジュール lalapad/ の zmk,behavior-alt-tab） ---
-        // 向きは引数で選ぶ: &swap SWAP_NEXT（Alt+Tab）、&swap SWAP_PREV（Alt+Shift+Tab）。
-        // 最初に押したときに Alt を押したままにして、押すたびに Tab（SWAP_PREV は Shift+Tab）を送る。
+        // --- carry: 修飾キーを押したまま、キーを続けて送る（自作モジュール lalapad/ の zmk,behavior-carry） ---
+        // 何を押したままにして何を送るかは引数で選ぶ: &carry 修飾キー 送るキー
+        //   &carry LALT TAB       Alt+Tab（ウィンドウの切り替え）    &carry LALT LS(TAB)   Alt+Shift+Tab（逆向き）
+        //   &carry LCTRL TAB      Ctrl+Tab（タブの切り替え）         &carry LGUI TAB       Win+Tab
+        // 最初に押したときに修飾キーを押したままにして、押すたびに送るキーを送る。
         // 押し始めたときのレイヤーを離す（&mo のキーを離す）か、ほかのキー（キーコードを送るもの。クリックやレイヤーのキーは除く）を押すと
-        // Alt を離して、選んだウィンドウに切り替わる。
-        // どちらの向きも Alt を共有するので、どちらから押し始めても、途中で入れ替えてもよい
-        swap: swap {
-            compatible = "zmk,behavior-alt-tab";
-            display-name = "Alt Tab";
+        // 修飾キーを離す（Alt+Tab なら、選んだウィンドウに切り替わる）。
+        // 同じ修飾キーのキーどうしは修飾キーを共有するので、どちらから押し始めても、途中で入れ替えてもよい
+        carry: carry {
+            compatible = "zmk,behavior-carry";
+            display-name = "Carry";
+            #binding-cells = <2>;
+        };
+
+        // --- lyr_hold: レイヤーの固定（自作モジュール lalapad/ の zmk,behavior-layer-lock） ---
+        // 押している間、引数のレイヤーを固定する（&mo のキーを離しても、オートマウスレイヤーの時間切れでも切れない。
+        // マウスレイヤーでは、&trans のキーを押しても切れず、そのキーは下のレイヤーのキーとして入力される）。離すと固定をやめて、
+        // そのレイヤーを解除する（オートマウスレイヤーなら、ふだんどおり手を離してから時間を数え直す）。
+        // Default と system_layer（数字＋記号で有効になるレイヤー）以外のどのレイヤーも固定できる。
+        // レイヤーには直接置かず、固定のキーの対象 LT_LAYER として使う: &lock LT_LAYER MOUSE_LAYER（押すたびに固定する／やめる。
+        // &on・&off・&once でも使える。どのレイヤーに置いてもよい）
+        lyr_hold: lyr_hold {
+            compatible = "zmk,behavior-layer-lock";
+            display-name = "Lyr Hold";
             #binding-cells = <1>;
         };
 
-
-        // --- scr_: スクロール ---
-        // 押している間だけ、トラックパッドの2本指スクロールを縦か横のどちらかにそろえる（スクロールスナップ）。
-        // レイヤーは使わない。実際の処理は lalapadgen2.dtsi の &zip_scroll_snap_gate_R / _L
-        scr_snap_hold: scr_snap_hold {
-            compatible = "zmk,behavior-scroll-snap-hold";
-            display-name = "Snap Hold";
-            #binding-cells = <0>;
-        };
-
-        // --- lyr_: レイヤー ---
-        // レイヤーを固定する（Layer Lock。自作モジュール lalapad/ の zmk,behavior-layer-lock）。押すと、このキーを置いたレイヤーを
-        // 固定する（&mo のキーを離しても、オートマウスレイヤーの時間切れでも切れない。マウスレイヤーでは、&trans のキーを
-        // 押しても切れず、そのキーは下のレイヤーのキーとして入力される）。もう一度押すと固定をやめて、そのレイヤーを解除する
-        // （オートマウスレイヤーなら、ふだんどおり手を離してから時間を数え直す）。Default と system_layer（数字＋記号で
-        // 有効になるレイヤー）以外のどのレイヤーにも置ける。かなのレイヤーの固定は、かなモードを抜けるとやめる
-        lyr_lock: lyr_lock {
-            compatible = "zmk,behavior-layer-lock";
-            display-name = "Lyr Lock";
-            #binding-cells = <0>;
+        // --- tp: トラックパッドのモード（自作モジュール lalapad/ の zmk,behavior-tp） ---
+        // 押している間だけ、トラックパッドの働きを変える。モードは引数で選ぶ（上の tp_modes と TP_）:
+        //   &tp TP_SLOW    カーソル低速          &tp TP_SNAP    スクロールスナップ
+        //   &tp TP_ARROW   矢印キーに変える       &tp TP_DIAL    ダイヤル       &tp TP_DRAW    一筆書き
+        tp: tp {
+            compatible = "zmk,behavior-tp";
+            display-name = "TP Mode";
+            #binding-cells = <1>;
         };
 
         // --- link_: Chrome のリンク ---
@@ -286,82 +356,12 @@
             display-name = "Incognito";
         };
 
-        // --- tp_: トラックパッドをキー操作に変える（自作モジュール lalapad/ の zmk,behavior-tp-keys・zmk,behavior-tp-stroke） ---
-        // 押している間だけ、トラックパッドの動きを、カーソル・スクロールの代わりにキーの入力に変える
-        // （押している間のタップ・ジェスチャーは捨てる）。実際の処理は lalapadgen2.dtsi のリスナーに入れた &zip_tp_keys。
-        // 直下の bindings はどのレイヤーでも使う既定。レイヤーごとに変えるときは、子ノード（表）に layers（使うレイヤー）と
-        // bindings を書き足す（このキーを押したときに有効なレイヤーを上から見て、表のあるレイヤーの表を使う。表の &trans は
-        // 下のレイヤーの表、最後に既定を見る）。左右のトラックパッドで変えるときは left-bindings・right-bindings に書く。
-        // 例: num { layers = <SECONDARY_LAYER>; bindings = <...>; };
-        // tp-keys の bindings は 8 つ: 1 本指を上・下・左・右へ動かしたとき、2 本指を上・下・左・右へ動かしたとき
-        // （2 本指も指を動かした向き。スクロールの向きではない）。4 つとも &trans にした側は、変えずにカーソル（スクロール）のまま。
-        // 動き始めの向きで縦か横かを決め、指が触れ直す・離れるか、このキーを押す・離すまで変えない。
-        // *-step は 1 回送るのに必要な動きの量（トラックパッドの生の値。速度の設定には影響されない）。
-        // 矢印: 1 本指で ←→↑↓、2 本指で上下が PgUp・PgDn、左右が Home・End
-        tp_arrow: tp_arrow {
-            compatible = "zmk,behavior-tp-keys";
-            #binding-cells = <0>;
-            bindings
-                = <&kp UP>, <&kp DOWN>, <&kp LEFT>, <&kp RIGHT>
-                , <&kp PG_UP>, <&kp PG_DN>, <&kp HOME>, <&kp END>
-                ;
-            cursor-step = <150>;
-            scroll-step = <300>;
-            display-name = "TP Arrow";
-        };
-        // ダイヤル: 1 本指で上下が音量、左右がタブ（Ctrl+Shift+Tab・Ctrl+Tab）。
-        // 2 本指で上下がウィンドウの切り替え（指を上へ &swap SWAP_PREV・下へ &swap SWAP_NEXT。このキーを押したレイヤーが切れるか
-        // （マウスレイヤーなら、キーとトラックパッドから手を離して 350ms 後）、ほかのキーを押すと、選んだウィンドウに
-        // 切り替わる）、左右が仮想デスクトップ（Ctrl+Win+←・→）
-        tp_dial: tp_dial {
-            compatible = "zmk,behavior-tp-keys";
-            #binding-cells = <0>;
-            bindings
-                = <&kp C_VOL_UP>, <&kp C_VOL_DN>, <&kp LC(LS(TAB))>, <&kp LC(TAB)>
-                , <&swap SWAP_PREV>, <&swap SWAP_NEXT>, <&kp LC(LG(LEFT))>, <&kp LC(LG(RIGHT))>
-                ;
-            cursor-step = <300>;
-            scroll-step = <300>;
-            display-name = "TP Dial";
-        };
-        // 一筆書き: 押したまま 1 本指で線を描き、指（またはこのキー）を離すと、描いた向きの並びに合うものを送る。
-        // strokes（向きの並び）は全レイヤー共通。bindings は strokes と同じ数・同じ順番（レイヤーごと・左右ごとの書き方は上の tp-keys と同じ）。
-        // ← 戻る、→ 進む、↑ 新しいタブ、↓ 再読み込み、↓→ タブを閉じる、↓← 閉じたタブを開き直す、
-        // ↑← 前のタブ、↑→ 次のタブ、→↓ シークレットウィンドウ
-        tp_draw: tp_draw {
-            compatible = "zmk,behavior-tp-stroke";
-            #binding-cells = <0>;
-            strokes = <
-                TP_STROKE1(TP_LEFT)
-                TP_STROKE1(TP_RIGHT)
-                TP_STROKE1(TP_UP)
-                TP_STROKE1(TP_DOWN)
-                TP_STROKE2(TP_DOWN, TP_RIGHT)
-                TP_STROKE2(TP_DOWN, TP_LEFT)
-                TP_STROKE2(TP_UP, TP_LEFT)
-                TP_STROKE2(TP_UP, TP_RIGHT)
-                TP_STROKE2(TP_RIGHT, TP_DOWN)
-                >;
-            bindings
-                = <&kp LA(LEFT)>
-                , <&kp LA(RIGHT)>
-                , <&kp LC(T)>
-                , <&kp F5>
-                , <&kp LC(W)>
-                , <&kp LC(LS(T))>
-                , <&kp LC(LS(TAB))>
-                , <&kp LC(TAB)>
-                , <&kp LC(LS(N))>
-                ;
-            stroke-step = <300>;
-            display-name = "TP Draw";
-        };
-
         // --- alt: 文字を Windows の Alt コードで送る（自作モジュール lalapad/ の zmk,behavior-alt-code） ---
         // 送る文字は引数で選ぶ（文字ごとにキーを定義しない）: &alt 1文字目 2文字目（2 文字目が 0 なら 1 文字だけ）。
         // 引数は、日本語 Windows の文字コード（Shift_JIS。16 進で書ける）:
         //   &alt 0x8E9E 0        時          &alt 0x815C 0x815C        ――（ホリゾンタルバー 2 つ）
-        //   &alt 0x8160 0        ～          &alt_pair 0x8167 0x8168   “” と打って、カーソルを中に
+        //   &alt 0x8160 0        ～          &alt ALT_PAIR(0x8167) 0x8168   “” と打って、カーソルを中に
+        // 1 つ目の引数を ALT_PAIR(…) で包むと、送り終えた後に ← を 1 回送る（dt-bindings/lalapad/alt.h）。
         // IME の状態やローマ字テーブルに関係なく、確定した文字で入る（日本語 Windows だけで使える）。
         // Num Lock がオフなら一時的にオンにして、送り終えたら元に戻す（CONFIG_ZMK_HID_INDICATORS）。
         // commit-ime: 先に IME オフで確定前の文字を確定させ、送り終えたら IME オンに戻す（付けないと、確定前の文字が
@@ -373,18 +373,9 @@
             #binding-cells = <2>;
             commit-ime;
         };
-        // 2 文字（開きと閉じ）を送って、カーソルを中に置く（← を 1 回）
-        alt_pair: alt_pair {
-            compatible = "zmk,behavior-alt-code";
-            display-name = "Alt Pair";
-            #binding-cells = <2>;
-            cursor-left = <1>;
-            commit-ime;
-        };
-
         // --- かな入力（自作モジュール lalapad/）。Keymap Editor が認識できるよう、定義はこのファイルに置く ---
         // かな・編集用のキーを送る（&kana_key KN_A など。ID は lalapad/include/dt-bindings/kana/kana.h。
-        // KN_ = かな、KE_ = スペース・エンター・バックスペース・Esc・Tab）。記号は、下の zmk,behavior-kana-seq のキーで送る
+        // KN_ = かな、KE_ = スペース・エンター・バックスペース・Esc・Tab）。記号は、下の &seq で送る
         kana_key: kana_key {
             compatible = "zmk,behavior-kana";
             #binding-cells = <1>;
@@ -411,31 +402,24 @@
 
         // --- seq: 記号・カッコ（自作モジュール lalapad/ の zmk,behavior-kana-seq。引数に書いた打鍵を順に送る） ---
         // 送る打鍵は引数で選ぶ（記号ごとにキーを定義しない）。引数 1 つに打鍵を 3 つまで、合わせて 6 つまで詰める
-        // （SQ(a, b, c)。使わないところは 0。dt-bindings/lalapad/seq.h。詰められるのは、キーボードのキーと、その左 Shift つき）:
-        //   &seq_ime SQ(COMMA, 0, 0) 0                    、        &seq_ime SQ(DOT, 0, 0) 0     。
-        //   &seq_ime SQ(MINUS, 0, 0) 0                    ー        &seq_ime SQ(EXCL, 0, 0) 0    ！      &seq_ime SQ(QMARK, 0, 0) 0   ？
-        //   &seq_ime SQ(Z, DOT, Z) SQ(DOT, 0, 0)          ……（Mozkey の z. で … にするのを 2 回）
-        //   &seq_ime SQ(Z, EQUAL, Z) SQ(EQUAL, 0, 0)      ――（ローマ字テーブルに「z= → ―」の登録が必要。標準のテーブルにはない）
-        //   &seq_ime SQ(Z, MINUS, 0) 0                    ～（docs/google-ime/romantable.txt で z- を ～ に変えている。標準は 〜）
-        //   &seq_ime SQ(LBKT, RBKT, LEFT) 0               「」と打って、カーソルを中に（[ ] を Mozkey で「」にする）
-        //   &seq_ime SQ(Z, LBKT, Z) SQ(RBKT, LEFT, 0)     『』と打って、カーソルを中に（Mozkey の z[ z]）
-        //   &seq_ime SQ(Z, LBRC, Z) SQ(RBRC, LEFT, 0)     “”と打って、カーソルを中に（ローマ字テーブルに「z{ → “」「z} → ”」の登録が必要）
+        // （SQ(a, b, c)。使わないところは 0。dt-bindings/lalapad/seq.h。詰められるのは、キーボードのキーと、その左 Shift つき）。
+        // 1 つ目の引数を SQ の代わりに SQ_IME で書くと、かなモードでないとき、打鍵の前に毎回 IME オン（LANGUAGE_1）を送る
+        // （入力後も IME はオンのまま。IME のローマ字テーブルで変える記号用）。SQ なら、IME を切り替えずに送る:
+        //   &seq SQ_IME(COMMA, 0, 0) 0                    、        &seq SQ_IME(DOT, 0, 0) 0     。
+        //   &seq SQ_IME(MINUS, 0, 0) 0                    ー        &seq SQ_IME(EXCL, 0, 0) 0    ！      &seq SQ_IME(QMARK, 0, 0) 0   ？
+        //   &seq SQ_IME(Z, DOT, Z) SQ(DOT, 0, 0)          ……（Mozkey の z. で … にするのを 2 回）
+        //   &seq SQ_IME(Z, EQUAL, Z) SQ(EQUAL, 0, 0)      ――（ローマ字テーブルに「z= → ―」の登録が必要。標準のテーブルにはない）
+        //   &seq SQ_IME(Z, MINUS, 0) 0                    ～（docs/google-ime/romantable.txt で z- を ～ に変えている。標準は 〜）
+        //   &seq SQ_IME(LBKT, RBKT, LEFT) 0               「」と打って、カーソルを中に（[ ] を Mozkey で「」にする）
+        //   &seq SQ_IME(Z, LBKT, Z) SQ(RBKT, LEFT, 0)     『』と打って、カーソルを中に（Mozkey の z[ z]）
+        //   &seq SQ_IME(Z, LBRC, Z) SQ(RBRC, LEFT, 0)     “”と打って、カーソルを中に（ローマ字テーブルに「z{ → “」「z} → ”」の登録が必要）
         //   &seq SQ(LPAR, RPAR, LEFT) 0                   () と打って、カーソルを中に（IME を切り替えない。IME オンなら（）になる）
         //   &seq SQ(LANG2, DQT, DQT) SQ(LEFT, 0, 0)       先に IME オフにして、半角の "" と打って、カーソルを中に（IME はオフのまま）
         // かな（&kana_key）と同じ送信待ちの列に並ぶので、かなのレイヤーにも、ほかのレイヤーにも置ける。
         // かなモードを抜ける処理の最中に押したときは捨て、送信待ちがあふれたときは順番を守って打ち切る
         // （ZMK 標準のマクロには、この処理がない）。
-        // かなモード中は、どちらのキーも、しばらく打っていなかったとき（と、接続先の切り替えやトラックパッドの
+        // かなモード中は、SQ_IME でも SQ でも、しばらく打っていなかったとき（と、接続先の切り替えやトラックパッドの
         // クリック・ジェスチャーの後）だけ IME オンを先に送る。
-        // seq_ime: かなモードでないとき、打鍵の前に毎回 IME オン（LANGUAGE_1）を送る（入力後も IME はオンのまま。
-        // IME のローマ字テーブルで変える記号用）
-        seq_ime: seq_ime {
-            compatible = "zmk,behavior-kana-seq";
-            display-name = "Seq IME";
-            #binding-cells = <2>;
-            ime-on;
-        };
-        // seq: かなモードでないときは、IME を切り替えずに送る
         seq: seq {
             compatible = "zmk,behavior-kana-seq";
             display-name = "Seq";
@@ -525,8 +509,8 @@
         layer_id_3: SECONDARY_LAYER {
             display-name = "secondary";
             bindings = <
-            &kp N1  &kp N2  &kp N3  &kp N4  &kp N5  &none  &kp DEL  &seq_ime SQ(Z, MINUS, 0) 0  &kp HASH  &none
-            &kp N6  &kp N7  &kp N8  &kp N9  &kp N0  &kp DLLR  &seq_ime SQ(Z, DOT, Z) SQ(DOT, 0, 0)  &seq_ime SQ(LBKT, RBKT, LEFT) 0  &seq_ime SQ(Z, LBKT, Z) SQ(RBKT, LEFT, 0)  &seq SQ(LPAR, RPAR, LEFT) 0
+            &kp N1  &kp N2  &kp N3  &kp N4  &kp N5  &none  &kp DEL  &seq SQ_IME(Z, MINUS, 0) 0  &kp HASH  &none
+            &kp N6  &kp N7  &kp N8  &kp N9  &kp N0  &kp DLLR  &seq SQ_IME(Z, DOT, Z) SQ(DOT, 0, 0)  &seq SQ_IME(LBKT, RBKT, LEFT) 0  &seq SQ_IME(Z, LBKT, Z) SQ(RBKT, LEFT, 0)  &seq SQ(LPAR, RPAR, LEFT) 0
             &alt 0x93FA 0  &alt 0x906C 0  &alt 0x8E9E 0  &kp COLON  &kp SEMI  &none  &kp BSLH  &kp STAR  &kp GRAVE  &kp EQUAL
             &trans  &trans  &trans  &trans  &kp LSHFT  &trans  &trans  &trans  &trans  &trans  &trans  &none
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
@@ -538,9 +522,9 @@
         layer_id_4: TERTIARY_LAYER {
             display-name = "tertiary";
             bindings = <
-            &none  &kp AT  &seq_ime SQ(Z, LBRC, Z) SQ(RBRC, LEFT, 0)  &swap SWAP_PREV  &swap SWAP_NEXT  &kp PG_UP  &kp HOME  &kp UP  &kp END  &kp PSCRN
-            &kp AMPS  &kp LS(FSLH)  &kp EXCL  &seq_ime SQ(Z, EQUAL, Z) SQ(EQUAL, 0, 0)  &none  &kp PG_DN  &kp LEFT  &kp DOWN  &kp RIGHT  &none
-            &none  &kp PRCNT  &kp CARET  &tp_arrow  &none  &none  &none  &none  &none  &none
+            &none  &kp AT  &seq SQ_IME(Z, LBRC, Z) SQ(RBRC, LEFT, 0)  &carry LALT LS(TAB)  &carry LALT TAB  &kp PG_UP  &kp HOME  &kp UP  &kp END  &kp PSCRN
+            &kp AMPS  &kp LS(FSLH)  &kp EXCL  &seq SQ_IME(Z, EQUAL, Z) SQ(EQUAL, 0, 0)  &none  &kp PG_DN  &kp LEFT  &kp DOWN  &kp RIGHT  &none
+            &none  &kp PRCNT  &kp CARET  &tp TP_ARROW  &none  &none  &none  &none  &none  &none
             &trans  &trans  &trans  &trans  &kp LSHFT  &kp LS(RET)  &trans  &trans  &trans  &trans  &trans  &none
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans
@@ -592,7 +576,7 @@
             bindings = <
             &kana_key KN_DO  &kana_key KN_BA  &kana_key KN_BI  &kana_key KN_BU  &kana_key KN_BE  &kana_key KN_BO  &kana_key KN_PA  &kana_key KN_PI  &kana_key KN_PU  &kana_key KN_PE
             &kana_key KN_PO  &kana_key KN_XYA  &kana_key KN_XYU  &kana_key KN_XYO  &kana_key KN_XA  &kana_key KN_XI  &kana_key KN_XU  &kana_key KN_XE  &kana_key KN_XO  &kana_key KN_XTU
-            &kana_key KN_VU  &seq_ime SQ(COMMA, 0, 0) 0  &seq_ime SQ(DOT, 0, 0) 0  &seq_ime SQ(MINUS, 0, 0) 0  &seq_ime SQ(Z, DOT, Z) SQ(DOT, 0, 0)  &seq_ime SQ(EXCL, 0, 0) 0  &seq_ime SQ(QMARK, 0, 0) 0  &seq_ime SQ(LBKT, RBKT, LEFT) 0  &seq_ime SQ(Z, EQUAL, Z) SQ(EQUAL, 0, 0)  &seq SQ(LPAR, RPAR, LEFT) 0
+            &kana_key KN_VU  &seq SQ_IME(COMMA, 0, 0) 0  &seq SQ_IME(DOT, 0, 0) 0  &seq SQ_IME(MINUS, 0, 0) 0  &seq SQ_IME(Z, DOT, Z) SQ(DOT, 0, 0)  &seq SQ_IME(EXCL, 0, 0) 0  &seq SQ_IME(QMARK, 0, 0) 0  &seq SQ_IME(LBKT, RBKT, LEFT) 0  &seq SQ_IME(Z, EQUAL, Z) SQ(EQUAL, 0, 0)  &seq SQ(LPAR, RPAR, LEFT) 0
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans
@@ -645,7 +629,7 @@
             bindings = <
             &kp N1  &kp N2  &kp N3  &kp N4  &kp N5  &none  &none  &none  &none  &none
             &kp N6  &kp N7  &kp N8  &kp N9  &kp N0  &none  &none  &none  &none  &none
-            &seq_ime SQ(Z, EQUAL, Z) SQ(EQUAL, 0, 0)  &sk LCTRL  &lock LT_KP LSHFT  &seq_ime SQ(Z, LBRC, Z) SQ(RBRC, LEFT, 0)  &seq_ime SQ(LBKT, RBKT, LEFT) 0  &none  &none  &none  &none  &none
+            &seq SQ_IME(Z, EQUAL, Z) SQ(EQUAL, 0, 0)  &sk LCTRL  &lock LT_KP LSHFT  &seq SQ_IME(Z, LBRC, Z) SQ(RBRC, LEFT, 0)  &seq SQ_IME(LBKT, RBKT, LEFT) 0  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
             &trans  &trans  &trans  &trans  &trans  &trans
@@ -684,10 +668,10 @@
         layer_id_6: MOUSE_LAYER {
             display-name = "mouse";
             bindings = <
-            &tp_arrow  &kp LC(W)  &kp LC(LS(T))  &kp LC(A)  &none  &kp LC(LS(TAB))  &kp LC(TAB)  &none  &none  &lyr_lock
-            &none  &mkp MCLK  &mkp RCLK  &mkp LCLK  &lock LT_MKP LCLK  &kp RCTRL  &kp RSHFT  &link_incognito  &tp_draw  &tp_dial
+            &tp TP_ARROW  &kp LC(W)  &kp LC(LS(T))  &kp LC(A)  &none  &kp LC(LS(TAB))  &kp LC(TAB)  &none  &none  &lock LT_LAYER MOUSE_LAYER
+            &none  &mkp MCLK  &mkp RCLK  &mkp LCLK  &lock LT_MKP LCLK  &kp RCTRL  &kp RSHFT  &link_incognito  &tp TP_DRAW  &tp TP_DIAL
             &kp LC(Z)  &kp LC(X)  &kp LC(C)  &kp LC(V)  &none  &none  &none  &kp RALT  &none  &none
-            &none  &none  &trans  &trans  &scr_snap_hold  &trans  &trans  &trans  &trans  &trans  &none  &none
+            &none  &none  &trans  &trans  &tp TP_SNAP  &trans  &trans  &trans  &trans  &trans  &none  &none
             &trans  &kp RS(RIGHT)  &trans  &kp LS(LEFT)  &kp LC(LS(C))  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans
             &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans  &trans

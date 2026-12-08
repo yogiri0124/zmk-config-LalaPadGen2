@@ -7,10 +7,15 @@ config ZMK_BEHAVIOR_KANA
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_KANA_ENABLED || DT_HAS_ZMK_BEHAVIOR_KANA_MODE_ENABLED || DT_HAS_ZMK_BEHAVIOR_KANA_SEQ_ENABLED || DT_HAS_ZMK_BEHAVIOR_KANJI_ENABLED)
 
-config ZMK_CURSOR_SLOW
-    bool "Cursor slow mode (zmk,behavior-cursor-slow, zmk,input-processor-cursor-slow)"
+config ZMK_BEHAVIOR_TP
+    bool "Trackpad mode key (zmk,behavior-tp, zmk,tp-modes)"
     default y
-    depends on LALAPAD_CENTRAL && ((DT_HAS_ZMK_BEHAVIOR_CURSOR_SLOW_ENABLED || DT_HAS_ZMK_INPUT_PROCESSOR_CURSOR_SLOW_ENABLED) && ZMK_POINTING)
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_TP_ENABLED && DT_HAS_ZMK_TP_MODES_ENABLED)
+
+config ZMK_CURSOR_SLOW
+    bool "Cursor slow input processor (zmk,input-processor-cursor-slow)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_INPUT_PROCESSOR_CURSOR_SLOW_ENABLED && ZMK_POINTING)
 
 config ZMK_BEHAVIOR_LATCH
     bool "Latch behavior (zmk,behavior-latch, zmk,latch-targets)"
@@ -45,10 +50,10 @@ config ZMK_BEHAVIOR_WORD_LAYER
     default y
     depends on LALAPAD_CENTRAL && DT_HAS_ZMK_BEHAVIOR_WORD_LAYER_ENABLED
 
-config ZMK_BEHAVIOR_ALT_TAB
-    bool "Alt+Tab window switcher behavior (zmk,behavior-alt-tab)"
+config ZMK_BEHAVIOR_CARRY
+    bool "Keep a modifier held while tapping a key (zmk,behavior-carry)"
     default y
-    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_ALT_TAB_ENABLED)
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_CARRY_ENABLED)
 
 config ZMK_BEHAVIOR_ALT_CODE
     bool "Windows Alt code behavior (zmk,behavior-alt-code)"
@@ -56,14 +61,14 @@ config ZMK_BEHAVIOR_ALT_CODE
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_ALT_CODE_ENABLED)
 
 config ZMK_TP_KEYS
-    bool "Trackpad to keys (zmk,behavior-tp-keys, zmk,behavior-tp-stroke, zmk,input-processor-tp-keys)"
+    bool "Trackpad to keys input processor (zmk,input-processor-tp-keys)"
     default y
-    depends on LALAPAD_CENTRAL && ((DT_HAS_ZMK_BEHAVIOR_TP_KEYS_ENABLED || DT_HAS_ZMK_BEHAVIOR_TP_STROKE_ENABLED || DT_HAS_ZMK_INPUT_PROCESSOR_TP_KEYS_ENABLED) && ZMK_POINTING)
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_INPUT_PROCESSOR_TP_KEYS_ENABLED && ZMK_POINTING)
 
 config ZMK_SCROLL_SNAP_GATE
-    bool "Scroll snap hold (zmk,behavior-scroll-snap-hold, zmk,input-processor-scroll-snap-gate)"
+    bool "Scroll snap gate input processor (zmk,input-processor-scroll-snap-gate)"
     default y
-    depends on LALAPAD_CENTRAL && ((DT_HAS_ZMK_BEHAVIOR_SCROLL_SNAP_HOLD_ENABLED || DT_HAS_ZMK_INPUT_PROCESSOR_SCROLL_SNAP_GATE_ENABLED) && ZMK_POINTING)
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_INPUT_PROCESSOR_SCROLL_SNAP_GATE_ENABLED && ZMK_POINTING)
 
 config ZMK_POSITION_RELAY
     bool "Process position events raised outside the system work queue on the system work queue"

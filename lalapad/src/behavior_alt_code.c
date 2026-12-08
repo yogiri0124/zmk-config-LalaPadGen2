@@ -1,10 +1,12 @@
 /*
  * Windows の Alt コードで文字を送る behavior（zmk,behavior-alt-code、引数 2 つ: 1 文字目と 2 文字目の文字コード）。
  * 送る文字は割り当てのときに引数で選ぶ（&alt 0x8E9E 0 で「時」。文字ごとにキーを定義しない）。
- * 2 文字目が 0 なら 1 文字だけ送る（&alt 0x815C 0x815C で「――」、&alt_pair 0x8167 0x8168 で「“”」）。
+ * 2 文字目が 0 なら 1 文字だけ送る（&alt 0x815C 0x815C で「――」）。1 つ目の引数を ALT_PAIR(…) で包むと、
+ * 送り終えた後に ← を 1 回送る（&alt ALT_PAIR(0x8167) 0x8168 で「“”」と打って、カーソルを中に。
+ * dt-bindings/lalapad/alt.h。ALT_BACK(回数, …) で回数を選べる）。
  *
- * 引数の各値を「Alt を押したまま、テンキーでその10進数を打つ」操作として順に送り、
- * 最後に ← を cursor-left 回送る（カッコの間にカーソルを置く用。不要なら 0）。
+ * 引数の各値（文字コードは下 16 ビット）を「Alt を押したまま、テンキーでその10進数を打つ」操作として順に送り、
+ * 最後に ← を、1 つ目の引数に入れた回数だけ送る（カッコの間にカーソルを置く用）。
  * IME の状態やローマ字テーブルに関係なく、確定済みの文字として入る（Windows の機能）。
  *
  * commit-ime を付けたインスタンスは、Alt コードの前に IME オフ (LANGUAGE_2)、後に IME オン (LANGUAGE_1) を送る。
@@ -97,6 +99,8 @@
 
 #include <dt-bindings/zmk/keys.h>
 
+#include <dt-bindings/lalapad/alt.h>
+
 #if IS_ENABLED(CONFIG_ZMK_HID_INDICATORS)
 #include <zmk/hid_indicators.h>
 #endif
@@ -128,7 +132,6 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define MAX_CODES 2
 
 struct behavior_alt_code_config {
-    uint32_t cursor_left;
     uint32_t tap_ms;
     uint32_t wait_ms;
     /* 2 文字送るときの時間（送る操作が多いので、Bluetooth の送信待ちがあふれないように間隔を空ける） */
@@ -217,6 +220,8 @@ struct pending_press {
     /* 送る文字コード（割り当ての引数） */
     uint32_t codes[MAX_CODES];
     size_t codes_len;
+    /* 送り終えた後に ← を送る回数（1 つ目の引数に入れた回数） */
+    uint8_t cursor_left;
     struct zmk_endpoint_instance endpoint; /* 押したときの接続先 */
     bool ready;    /* 目印が処理された（それより前の送信が終わった） */
     uint32_t mark; /* 目印が処理されたときまでに預かった入力の数（これより前の分を先に通す） */
@@ -433,7 +438,7 @@ static void add_tap(uint32_t keycode) {
 
 /* 送る操作の一覧を作る（MAX_STEPS に収まることはビルド時に確かめてある） */
 static void build_steps(const struct behavior_alt_code_config *cfg, const uint32_t *codes,
-                        size_t codes_len) {
+                        size_t codes_len, uint32_t cursor_left) {
     step_count = 0;
     if (cfg->commit_ime) {
         // 確定前の文字を確定させる（IME オフ）。IME の処理が済むのを少し待つ
@@ -458,7 +463,7 @@ static void build_steps(const struct behavior_alt_code_config *cfg, const uint32
         }
         add_step(LALT, false);
     }
-    for (uint32_t i = 0; i < cfg->cursor_left; i++) {
+    for (uint32_t i = 0; i < cursor_left; i++) {
         add_tap(LEFT);
     }
     if (num_lock_toggled) {
@@ -525,7 +530,7 @@ static void start_next(void) {
             continue;
         }
         num_lock_toggled = !current_num_lock(active_endpoint);
-        build_steps(cfg, press.codes, press.codes_len);
+        build_steps(cfg, press.codes, press.codes_len, press.cursor_left);
         active_tap_ms = press.codes_len > 1 ? cfg->multi_tap_ms : cfg->tap_ms;
         active_wait_ms = press.codes_len > 1 ? cfg->multi_wait_ms : cfg->wait_ms;
         start_capturing();
@@ -662,7 +667,9 @@ static int on_alt_code_binding_pressed(struct zmk_behavior_binding *binding,
     }
 #endif
 
-    if (binding->param1 == 0) {
+    // 1 つ目の引数は、下 16 ビットが文字コード、その上が ← を送る回数（ALT_BACK・ALT_PAIR）
+    const uint32_t first = binding->param1 & ALT_CODE_MASK;
+    if (first == 0) {
         LOG_WRN("Alt code: no character code");
         return ZMK_BEHAVIOR_OPAQUE;
     }
@@ -673,8 +680,9 @@ static int on_alt_code_binding_pressed(struct zmk_behavior_binding *binding,
     pending[pending_count++] = (struct pending_press){
         .cfg = cfg,
         // 2 文字目が 0 なら、1 文字だけ送る
-        .codes = {binding->param1, binding->param2},
-        .codes_len = binding->param2 != 0 ? 2 : 1,
+        .codes = {first, binding->param2 & ALT_CODE_MASK},
+        .codes_len = (binding->param2 & ALT_CODE_MASK) != 0 ? 2 : 1,
+        .cursor_left = (binding->param1 >> ALT_BACK_SHIFT) & ALT_BACK_MASK,
         .endpoint = zmk_endpoints_selected(),
     };
 #if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
@@ -717,6 +725,10 @@ static int behavior_alt_code_init(const struct device *dev) {
     return 0;
 }
 
+/* ← を引数に入れられるだけ送っても、送る操作の一覧に収まる */
+BUILD_ASSERT(MAX_CODES * MAX_STEPS_PER_CODE + 2 * ALT_BACK_MASK + MAX_STEPS_EXTRA <= MAX_STEPS,
+             "alt code: too many steps");
+
 /* 時間の設定は 0〜10 秒（負の値や大きすぎる値で、待ち時間の計算がおかしくならないように） */
 #define ALT_CODE_INST(n)                                                                           \
     KANA_CHECK_MS(n, tap_ms, 10000)                                                                \
@@ -724,13 +736,7 @@ static int behavior_alt_code_init(const struct device *dev) {
     KANA_CHECK_MS(n, multi_tap_ms, 10000)                                                          \
     KANA_CHECK_MS(n, multi_wait_ms, 10000)                                                         \
     KANA_CHECK_MS(n, ime_wait_ms, 10000)                                                           \
-    BUILD_ASSERT(DT_INST_PROP(n, cursor_left) >= 0 &&                                              \
-                     MAX_CODES * MAX_STEPS_PER_CODE + 2 * DT_INST_PROP(n, cursor_left) +           \
-                             MAX_STEPS_EXTRA <=                                                    \
-                         MAX_STEPS,                                                                \
-                 "alt code: too many cursor-left");                                                \
     static const struct behavior_alt_code_config behavior_alt_code_config_##n = {                 \
-        .cursor_left = DT_INST_PROP(n, cursor_left),                                               \
         .tap_ms = DT_INST_PROP(n, tap_ms),                                                         \
         .wait_ms = DT_INST_PROP(n, wait_ms),                                                       \
         .multi_tap_ms = DT_INST_PROP(n, multi_tap_ms),                                             \

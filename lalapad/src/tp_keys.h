@@ -1,8 +1,8 @@
 /*
- * トラックパッドをキー操作に変えるモード（behavior_tp_keys.c・behavior_tp_stroke.c が定義し、
+ * トラックパッドをキー操作に変えるモード（behavior_tp.c が zmk,tp-modes の子ノードから作り、
  * tp_keys.c の入力処理が使う）。
  *
- * 出すものは、モードの定義の直下（既定。どのレイヤーでも使う）と、子ノード（表。layers に書いたレイヤーで使う）に、
+ * 出すものは、モードの直下（既定。どのレイヤーでも使う）と、その子ノード（表。layers に書いたレイヤーで使う）に、
  * 左右のトラックパッドごとに書ける。モードのキーを押したときに有効なレイヤーを上から見て、表のあるレイヤーの表を使う
  * （表のないレイヤーは素通り。表の中の &trans は、その下のレイヤーの表、最後に既定を見る）。
  */
@@ -18,7 +18,7 @@
 #include <zmk/behavior.h>
 #include <zmk/keymap.h>
 
-/* bindings の並び（zmk,behavior-tp-keys）: 1 本指を上・下・左・右へ動かしたとき、2 本指を上・下・左・右へ
+/* bindings の並び（動かした量で送るモード）: 1 本指を上・下・左・右へ動かしたとき、2 本指を上・下・左・右へ
  * 動かしたとき（どちらも指を動かした向き。2 本指はスクロールの向きではない） */
 #define TP_KEYS_BINDINGS_LEN 8
 #define TP_KEYS_CURSOR_FIRST 0
@@ -36,15 +36,15 @@
 #define TP_KEYS_SIDES 2
 
 enum tp_keys_kind {
-    /* zmk,behavior-tp-keys: 動かした量に応じて、その向きの binding を送る */
+    /* 動かした量に応じて、その向きの binding を送る（bindings が 8 つのモード） */
     TP_KEYS_KIND_MOTION,
-    /* zmk,behavior-tp-stroke: 描いた向きの並びで binding を送る */
+    /* 描いた向きの並びで binding を送る（strokes のあるモード） */
     TP_KEYS_KIND_STROKE,
 };
 
-/* 表（モードの定義の直下の既定、または子ノード 1 つ） */
+/* 表（モードの直下の既定、または子ノード 1 つ） */
 struct tp_keys_table {
-    /* 使うレイヤーの ID（num_layers が 0 なら既定。モードの定義の直下） */
+    /* 使うレイヤーの ID（num_layers が 0 なら既定。モードの直下） */
     const uint8_t *layers;
     size_t num_layers;
     /* 左右のトラックパッドで出すもの（それぞれ struct tp_keys_mode の num_bindings 個） */
@@ -67,14 +67,22 @@ struct tp_keys_mode {
     uint16_t tap_ms;
 };
 
-/* zmk,behavior-tp-keys・zmk,behavior-tp-stroke の押した／離した（behavior の config が struct tp_keys_mode）。
- * 最後に押したキーのモードが有効になる */
-int tp_keys_binding_pressed(struct zmk_behavior_binding *binding,
-                            struct zmk_behavior_binding_event event);
-int tp_keys_binding_released(struct zmk_behavior_binding *binding,
-                             struct zmk_behavior_binding_event event);
+#if IS_ENABLED(CONFIG_ZMK_TP_KEYS)
+/* モードのキーを押した／離した（システムワークキューから呼ぶ）。最後に押したキーのモードが有効になる。
+ * 離すときは、押したときと同じ mode とキー位置で呼ぶ */
+void tp_keys_mode_pressed(const struct tp_keys_mode *mode,
+                          const struct zmk_behavior_binding_event *event);
+void tp_keys_mode_released(const struct tp_keys_mode *mode,
+                           const struct zmk_behavior_binding_event *event);
+#else
+/* 入力処理（zmk,input-processor-tp-keys）がないビルド: 動きを変えるところがないので、何もしない */
+static inline void tp_keys_mode_pressed(const struct tp_keys_mode *mode,
+                                        const struct zmk_behavior_binding_event *event) {}
+static inline void tp_keys_mode_released(const struct tp_keys_mode *mode,
+                                         const struct zmk_behavior_binding_event *event) {}
+#endif
 
-/* ---- 表を devicetree から作るマクロ（behavior_tp_keys.c・behavior_tp_stroke.c で使う） ---- */
+/* ---- 表を devicetree から作るマクロ（behavior_tp.c で使う） ---- */
 
 /* node の prop（phandle-array）の idx 番目を binding にする（ZMK の ZMK_KEYMAP_EXTRACT_BINDING の、プロパティ名を
  * 選べるもの） */
@@ -106,17 +114,17 @@ int tp_keys_binding_released(struct zmk_behavior_binding *binding,
 
 #define TP_KEYS_CHECK_LAYER(node, prop, idx)                                                       \
     BUILD_ASSERT(DT_PROP_BY_IDX(node, prop, idx) < ZMK_KEYMAP_LAYERS_LEN,                          \
-                 "tp-keys/tp-stroke: a table's layers is out of range");
+                 "tp-modes: a table's layers is out of range");
 
 /* 表の子ノード 1 つ分の配列と確認（num は 1 つの側の数） */
 #define TP_KEYS_TABLE_DEFINE(node, num)                                                            \
     BUILD_ASSERT((DT_NODE_HAS_PROP(node, left_bindings) || DT_NODE_HAS_PROP(node, bindings)) &&    \
                      (DT_NODE_HAS_PROP(node, right_bindings) || DT_NODE_HAS_PROP(node, bindings)), \
-                 "tp-keys/tp-stroke: a table needs bindings (or both left-bindings and "           \
+                 "tp-modes: a table needs bindings (or both left-bindings and "           \
                  "right-bindings)");                                                               \
     BUILD_ASSERT(TP_KEYS_SIDE_LEN(node, left_bindings) == (num) &&                                 \
                      TP_KEYS_SIDE_LEN(node, right_bindings) == (num),                              \
-                 "tp-keys/tp-stroke: a table has the wrong number of bindings");                   \
+                 "tp-modes: a table has the wrong number of bindings");                   \
     IF_ENABLED(DT_NODE_HAS_PROP(node, layers),                                                     \
                (DT_FOREACH_PROP_ELEM(node, layers, TP_KEYS_CHECK_LAYER)                            \
                     static const uint8_t TP_KEYS_ARRAY_NAME(node, layers)[] =                      \
@@ -125,10 +133,10 @@ int tp_keys_binding_released(struct zmk_behavior_binding *binding,
     TP_KEYS_TABLE_ARRAY(node, left_bindings, left)                                                 \
     TP_KEYS_TABLE_ARRAY(node, right_bindings, right)
 
-/* モードの定義の直下に bindings・left-bindings・right-bindings のどれかがあるか（あれば既定の表にする） */
+/* モードの直下に bindings・left-bindings・right-bindings のどれかがあるか（あれば既定の表にする） */
 #define TP_KEYS_HAS_DEFAULT(node)                                                                      UTIL_OR(UTIL_OR(DT_NODE_HAS_PROP(node, bindings), DT_NODE_HAS_PROP(node, left_bindings)),                  DT_NODE_HAS_PROP(node, right_bindings))
 
-/* モードの定義（inst の node）の表をすべて作る（直下の既定と子ノード）。num は 1 つの側の数。
+/* モード（zmk,tp-modes の子ノード node）の表をすべて作る（直下の既定と子ノード）。num は 1 つの側の数。
  * 表の配列 name を作る。既定があれば先頭に置く */
 #define TP_KEYS_TABLES_DEFINE(node, name, num)                                                     \
     IF_ENABLED(TP_KEYS_HAS_DEFAULT(node), (TP_KEYS_TABLE_DEFINE(node, num)))                       \
@@ -136,7 +144,7 @@ int tp_keys_binding_released(struct zmk_behavior_binding *binding,
     static const struct tp_keys_table name[] = {                                                   \
         IF_ENABLED(TP_KEYS_HAS_DEFAULT(node), (TP_KEYS_TABLE_ENTRY(node)))                         \
             DT_FOREACH_CHILD(node, TP_KEYS_TABLE_ENTRY)};                                          \
-    BUILD_ASSERT(ARRAY_SIZE(name) > 0, "tp-keys/tp-stroke: needs bindings");
+    BUILD_ASSERT(ARRAY_SIZE(name) > 0, "tp-modes: needs bindings");
 
 /* struct tp_keys_table の初期化子（後ろに , を付ける） */
 #define TP_KEYS_TABLE_ENTRY(node)                                                                  \

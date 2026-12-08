@@ -1,0 +1,14 @@
+# 修飾キーを押したまま、キーを続けて送る behavior（引数 2 つ: 押したままにする修飾キー、送るキー）。
+#   &carry LALT TAB（Alt+Tab）、&carry LALT LS(TAB)（Alt+Shift+Tab）、&carry LCTRL TAB（Ctrl+Tab）
+# 最初に押したときに修飾キーを押したままにして送るキーを送り、続けて押すたびに送るキーを送る。
+# 押し始めたときのレイヤーが解除される、ほかのキー（キーコードを送るもの）を押す、接続先が変わる、別の修飾キーの
+# &carry を押す、のどれかで修飾キーを離す。同じ修飾キーのキーどうしは、修飾キーを共有する。
+# レイヤーの解除で離すのは、Default 以外のレイヤーに置いたときだけ（Default は解除されない。コンボや hold-tap
+# （&mt など）の中から押すと、ZMK v0.3.0 はレイヤーを Default として渡すので、ほかのキーを押すか接続先が変わるまで
+# 修飾キーを離さない）。
+
+description: Keep a modifier held while tapping a key repeatedly (Alt+Tab, Ctrl+Tab) until the layer is released
+
+compatible: "zmk,behavior-carry"
+
+include: two_param.yaml

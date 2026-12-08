@@ -1,5 +1,5 @@
 # 固定の behavior（引数 2 つ: 対象の番号、対象に渡す引数）。
-# 形（mode）ごとに 1 つずつ定義して、どの対象にも使う: &lock LT_KP LSHFT、&once LT_MKP LCLK、&on LT_TP_DIAL 0。
+# 形（mode）ごとに 1 つずつ定義して、どの対象にも使う: &lock LT_KP LSHFT、&once LT_MKP LCLK、&on LT_TP TP_DIAL。
 # 対象は zmk,latch-targets の子ノードに並べる（番号は書いた順に 0 から。引数を使わない対象には 0 を書く）。
 # 状態（オフ・次のキーまで・固定）は、対象と引数の組ごとに 1 つで、どの形のキーからも同じ状態を見る
 # （on で固定したものを off・lock でやめられる）。

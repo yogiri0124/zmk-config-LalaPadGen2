@@ -1,4 +1,5 @@
-# スクロールスナップの入り口の入力処理。zmk,behavior-scroll-snap-hold のキーを押している間だけ、
+# スクロールスナップの入り口の入力処理。トラックパッドのモードのキー（zmk,behavior-tp）で、
+# scroll-snap を書いたモードを押している間だけ、
 # processor で指定した入力処理（zmk,input-processor-scroll-snap）にイベントを渡す。
 
 description: Input processor that forwards events to another processor only while scroll snap is held
