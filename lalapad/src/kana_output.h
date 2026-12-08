@@ -3,7 +3,7 @@
  * behavior_kana.c（かな）・behavior_kana_seq.c（記号などの打鍵の列）・behavior_kana_mode.c（オン／オフ）・
  * behavior_kana_sync.c（キューの合図）から使う。
  * behavior_alt_code.c も、送信キューの目印（kana_output_set_marker_handler・kana_output_add_marker）、
- * 修飾キーを隠す仕組み（kana_output_mask_mods）、解除処理中かどうか（kana_mode_exiting）を使う
+ * 解除処理中かどうか（kana_mode_exiting）を使う
  * （かな入力のモジュールがあるビルドのとき）。
  * KANA_CHECK_MS と KANA_MASKED_MODS は、かな入力のモジュールがないビルドでも behavior_alt_code.c から使う
  * （宣言とマクロだけのため）。
@@ -125,18 +125,6 @@ void kana_output_set_marker_handler(kana_output_marker_cb_t cb);
  * 戻り値: 0 = 並べた / -EBUSY = 「離す」か修飾キーを戻す合図を再試行中なので並べていない /
  *         -ENOSPC = キューが満杯で並べていない */
 int kana_output_add_marker(const struct zmk_behavior_binding_event *event);
-
-/* 修飾キーを隠す（PC へ送るレポートから外す）仕組みの使い手 */
-enum kana_mask_owner {
-    KANA_MASK_KANA,     /* かな・記号の打鍵の列（kana_output_send_keys） */
-    KANA_MASK_ALT_CODE, /* Alt コードの送信（behavior_alt_code.c） */
-    KANA_MASK_OWNER_COUNT,
-};
-
-/* owner が隠したい修飾キー（MOD_LSFT などの組み合わせ。0 = 隠すのをやめる）を設定する。
- * 実際に隠すのは、どれかの使い手が隠したいものすべて（和集合）。PC へ送る修飾キーが変わったら
- * キーボードのレポートをすぐ送る（隠すのをやめたとき、押したままの修飾キーを PC に戻すため） */
-void kana_output_mask_mods(enum kana_mask_owner owner, uint8_t mods);
 
 /* 完了の合図 (&kana_sync) がキューで処理されたときに behavior_kana_sync.c から呼ばれる。
  * token は kana_output.c が並べた合図の番号（1 から。0 や未知の番号は何もしない） */

@@ -1,0 +1,38 @@
+/*
+ * 押している修飾キーを、PC へ送るレポートから隠す仕組み（説明は mod_mask.h）。
+ */
+
+#include <zephyr/kernel.h>
+#include <zephyr/sys/util.h>
+
+#include <zmk/endpoints.h>
+#include <zmk/hid.h>
+
+#include <dt-bindings/zmk/hid_usage_pages.h>
+
+#include "mod_mask.h"
+
+/* 使い手ごとの隠したい修飾キー（0 = 隠していない） */
+static uint8_t owner_mods[MOD_MASK_OWNER_COUNT];
+
+uint8_t mod_mask_current(void) {
+    uint8_t combined = 0;
+    for (size_t i = 0; i < ARRAY_SIZE(owner_mods); i++) {
+        combined |= owner_mods[i];
+    }
+    return combined;
+}
+
+void mod_mask_set(enum mod_mask_owner owner, uint8_t mods) {
+    owner_mods[owner] = mods;
+
+    // どれかの使い手が隠したいものはすべて隠す（和集合）
+    const uint8_t combined = mod_mask_current();
+    const int changed =
+        combined != 0 ? zmk_hid_masked_modifiers_set(combined) : zmk_hid_masked_modifiers_clear();
+    if (changed > 0) {
+        // PC へ送る修飾キーが変わった: 次のキーを待たずに知らせる
+        // （隠すのをやめたとき、押したままの Shift などを PC 側でも押したままに戻す）
+        zmk_endpoints_send_report(HID_USAGE_KEY);
+    }
+}

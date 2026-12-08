@@ -266,7 +266,7 @@
         // 定義は種類ごとに 1 つで、中身は割り当てのときの引数で選ぶ（対象・文字・モードごとにキーを定義しない）:
         //   hold・lock・on・off・once: 固定     lock_clear: 固定の解除     lyr_hold: レイヤーの固定（固定のキーの対象）
         //   tp: トラックパッドのモード           carry: 修飾キーを押したままキーを続けて送る（Alt+Tab など）
-        //   ctx: 直前の文字で出すものが変わるキー
+        //   ctx: 直前の文字で出すものが変わるキー       morph: Shift を押しているかどうかで出すキーが変わる
         //   seq: 打鍵の並び（記号・カッコ）      alt: Alt コードで送る文字   kana_: かな    num_: Num Word    link_: Chrome のリンク
         // display-name は、キーの上に出す短い名前（9 文字まで）。
 
@@ -338,6 +338,19 @@
         carry: carry {
             compatible = "zmk,behavior-carry";
             display-name = "Carry";
+            #binding-cells = <2>;
+        };
+
+        // --- morph: Shift を押しているかどうかで、出すキーが変わる（自作モジュール lalapad/ の zmk,behavior-morph） ---
+        // どの組み合わせにするかは引数で選ぶ: &morph ふつうのときのキー Shift を押しているときのキー
+        //   &morph COMMA SEMI      ふつうは「,」、Shift で「;」          &morph BSPC DEL    ふつうは Backspace、Shift で Delete
+        //   &morph N1 LS(N2)       ふつうは「1」、Shift で Shift+2（2 つ目に付けた修飾キーは、そのままかかる）
+        // 2 つ目のキーを押している間は、押している Shift を PC から隠す（「;」が「:」にならないように。その間に押した
+        // ほかのキーにも Shift がかからない）。&sk や固定の Shift でも変わる。
+        // きっかけを Shift 以外にするときだけ、定義をもう 1 つ足す（mods = <(MOD_LCTL|MOD_RCTL)>; など）
+        morph: morph {
+            compatible = "zmk,behavior-morph";
+            display-name = "Morph";
             #binding-cells = <2>;
         };
 

@@ -19,8 +19,8 @@
  *   PC には Alt・Win を単独で押して離したように見え、メニューバーやスタートメニューが開くため）。
  *   制約: 隠している間（その列を送り終えるまで）に、キューを通らないほかのキーを Shift・Ctrl といっしょに
  *   押すと、そのキーにも Shift・Ctrl がかからない（隠すのは PC へ送るレポート全体のため）。
- *   隠すのは ZMK の masked modifiers（mod-morph と同じ仕組み）。キーマップで mod-morph を使うと、
- *   互いに隠す設定を上書きし合うので、併用しない（このキーマップでは使っていない）。
+ *   隠すのは ZMK の masked modifiers。設定は mod_mask.c でまとめる（Alt コード・&morph と分け合う。ZMK の
+ *   mod-morph は直接設定して上書きするので、併用しない。このキーマップでは使っていない）。
  *
  * behavior のコールバックと k_work はどちらもシステムワークキューで動くので、状態の排他は不要
  * （接続先の切り替えの知らせはほかのスレッドから届くことがあるが、bool を1つ書くだけ）。
@@ -50,6 +50,7 @@
 #include "kana_output.h"
 #include "kanji_chord.h"
 #include "layer_lock.h"
+#include "mod_mask.h"
 #include "tp_positions.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -215,9 +216,6 @@ void kana_output_release(const struct zmk_behavior_binding_event *event, uint32_
 
 /* ---- 修飾キーを隠す ---- */
 
-/* 使い手ごとの隠したい修飾キー（0 = 隠していない） */
-static uint8_t mask_mods[KANA_MASK_OWNER_COUNT];
-
 /* かなの「隠す」合図を並べた数と、処理した数（取り消すときに、まだキューにあるかを見分ける） */
 static uint32_t mask_on_queued;
 static uint32_t mask_on_done;
@@ -228,24 +226,6 @@ static uint32_t mask_on_cancel_seq;
 static bool sending;
 
 bool kana_output_sending(void) { return sending; }
-
-void kana_output_mask_mods(enum kana_mask_owner owner, uint8_t mods) {
-    mask_mods[owner] = mods;
-
-    // どれかの使い手が隠したいものはすべて隠す（和集合）
-    uint8_t combined = 0;
-    for (size_t i = 0; i < ARRAY_SIZE(mask_mods); i++) {
-        combined |= mask_mods[i];
-    }
-
-    const int changed =
-        combined != 0 ? zmk_hid_masked_modifiers_set(combined) : zmk_hid_masked_modifiers_clear();
-    if (changed > 0) {
-        // PC へ送る修飾キーが変わった: 次のキーを待たずに知らせる
-        // （隠すのをやめたとき、押したままの Shift などを PC 側でも押したままに戻す）
-        zmk_endpoints_send_report(HID_USAGE_KEY);
-    }
-}
 
 /* 修飾キーを戻す合図を並べられなかったときに、その列の「隠す」を取り消す（add_pending_release から呼ぶ。
  * 戻す合図が再試行に回っている間は次の列を並べないので、その列の「隠す」合図は最後に並べたもの） */
@@ -260,7 +240,7 @@ static void cancel_kana_mask(void) {
     // 注意: その列の打鍵がまだキューに残っていれば、それらは隠さずに送られる（押したままの Shift・Ctrl が
     // かかる）。隠したままになるよりはよいとして、起きないはずのこの場合には備えない
     sending = false;
-    kana_output_mask_mods(KANA_MASK_KANA, 0);
+    mod_mask_set(MOD_MASK_KANA, 0);
 }
 
 /* ---- IME オンの送り直し ---- */
@@ -421,11 +401,11 @@ void kana_output_on_sync(uint32_t token) {
             return;
         }
         sending = true;
-        kana_output_mask_mods(KANA_MASK_KANA, KANA_MASKED_MODS);
+        mod_mask_set(MOD_MASK_KANA, KANA_MASKED_MODS);
         return;
     case SYNC_MASK_OFF:
         sending = false;
-        kana_output_mask_mods(KANA_MASK_KANA, 0);
+        mod_mask_set(MOD_MASK_KANA, 0);
         return;
     case SYNC_KANA_OFF:
         break;

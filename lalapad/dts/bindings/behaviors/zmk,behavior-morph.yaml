@@ -1,0 +1,20 @@
+# 修飾キーを押しているかどうかで、出すキーが変わる behavior（引数 2 つ: ふつうのときのキー、修飾キーを押しているときのキー）。
+#   &morph COMMA SEMI          ふつうは「,」、Shift を押していると「;」
+#   &morph N1 LS(N2)           ふつうは「1」、Shift を押していると Shift+2（2 つ目に付けた修飾キーは、そのままかかる）
+# どの組み合わせにするかは、割り当てのときに引数で選ぶ（組み合わせごとにキーを定義しない）。
+# 2 つ目のキーを出している間は、きっかけの修飾キー（mods）を PC へ送るレポートから隠す（「;」が「:」にならないように）。
+# きっかけにする修飾キーを変えるときだけ、定義をもう 1 つ足す（mods = <(MOD_LCTL|MOD_RCTL)>; など）。
+
+description: Key that sends a different keycode while a modifier is held
+
+compatible: "zmk,behavior-morph"
+
+include: two_param.yaml
+
+properties:
+  mods:
+    type: int
+    default: 0x22
+    description: >
+      きっかけにする修飾キー（dt-bindings/zmk/modifiers.h の MOD_LSFT などの組み合わせ。既定は左右の Shift）。
+      どれか 1 つでも押していれば（&sk や固定を含む）、2 つ目のキーを出す

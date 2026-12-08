@@ -109,6 +109,7 @@
 #include "context.h"
 #include "kana_output.h"
 #include "alt_code.h"
+#include "mod_mask.h"
 #include "word_layer.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -408,17 +409,8 @@ static bool current_num_lock(struct zmk_endpoint_instance endpoint) {
 /* 送っている間、押している Shift・Ctrl を PC へ送るレポートから隠す（on = false で戻す。
  * 隠している状態のまま、もう一度 on = true で呼んでも PC へは何も送らない） */
 static void mask_mods(bool on) {
-    const uint8_t mods = on ? KANA_MASKED_MODS : 0;
-#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
-    // かなの打鍵の列も同じ仕組みで隠すので、両方の設定をまとめる kana_output.c に任せる
-    kana_output_mask_mods(KANA_MASK_ALT_CODE, mods);
-#else
-    const int changed = on ? zmk_hid_masked_modifiers_set(mods) : zmk_hid_masked_modifiers_clear();
-    if (changed > 0) {
-        // 隠すのをやめたとき、押したままの修飾キーを PC 側でも押したままに戻す
-        zmk_endpoints_send_report(HID_USAGE_KEY);
-    }
-#endif
+    // かなの打鍵の列・&morph も同じ仕組みで隠すので、設定をまとめる mod_mask.c に任せる
+    mod_mask_set(MOD_MASK_ALT_CODE, on ? KANA_MASKED_MODS : 0);
 }
 
 static void add_step(uint32_t keycode, bool press) {

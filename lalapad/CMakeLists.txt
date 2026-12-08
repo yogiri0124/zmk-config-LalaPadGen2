@@ -1,4 +1,4 @@
-# このリポジトリの自作モジュール（かな入力・記号キー・漢字入力、直前の文字で出すものが変わるキー、キーの固定（修飾キー・クリックなど）・固定の解除、
+# このリポジトリの自作モジュール（かな入力・記号キー・漢字入力、直前の文字で出すものが変わるキー、修飾キーで出すキーが変わるキー、キーの固定（修飾キー・クリックなど）・固定の解除、
 # オートマウスレイヤー、レイヤーの固定、Num Word、Alt コード入力、修飾キーを押したままキーを続けて送るキー、
 # トラックパッドのモード（カーソル低速・スクロールスナップ・キー操作に変える）、キー位置の送信、
 # トラックパッドのキー位置の出来事の中継）。
@@ -8,6 +8,8 @@ target_include_directories(app PRIVATE include)
 
 # 右（子機）とのつながりの状態（オートマウス・tp_keys・キー位置の中継が使う）
 target_sources_ifdef(CONFIG_LALAPAD_CENTRAL app PRIVATE src/split_link.c)
+# 押している修飾キーを PC へ送るレポートから隠す仕組み（かな・Alt コード・&morph が分け合う）
+target_sources_ifdef(CONFIG_LALAPAD_CENTRAL app PRIVATE src/mod_mask.c)
 
 # 最初に足す: 入力スレッドから出たキー位置の出来事を預かり、ほかのモジュール（と ZMK 本体）の処理を
 # システムワークキューで行わせるため（listener はリンクの順に呼ばれる）
@@ -34,6 +36,10 @@ target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_CARRY app PRIVATE
 # 直前の文字で出すものが変わるキー（&ctx）も、同じ理由で Alt コードより前に足す（履歴は、入力が届いた順に取る）
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_CONTEXT app PRIVATE
   src/behavior_context.c
+)
+# 修飾キーで出すキーが変わるキー（&morph）
+target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_MORPH app PRIVATE
+  src/behavior_morph.c
 )
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_WORD_LAYER app PRIVATE
   src/behavior_word_layer.c

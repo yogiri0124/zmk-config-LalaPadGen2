@@ -60,6 +60,11 @@ config ZMK_BEHAVIOR_CONTEXT
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_CONTEXT_ENABLED)
 
+config ZMK_BEHAVIOR_MORPH
+    bool "Key that sends a different keycode while a modifier is held (zmk,behavior-morph)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_MORPH_ENABLED)
+
 config ZMK_BEHAVIOR_ALT_CODE
     bool "Windows Alt code behavior (zmk,behavior-alt-code)"
     default y
