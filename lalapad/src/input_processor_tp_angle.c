@@ -24,12 +24,16 @@
  *       動いた軸だけが届く）なら、たまった量が大きいほうの軸を載せる（入力の種類を、その軸のものに変える）。
  *     載せきれなかった分は、ためたまま次の入力で流すので、動かした量の合計は変わらない（X に載せるときに、同じ組の
  *     Y の分がまだわからないので、Y から X へ回る分が 1 組だけ遅れる）。
- *     動きが FLUSH_MS より長く途切れたときに残っている分（整数の部分）は、同じ入力デバイスの待ち行列に、
- *     目印の入力（INPUT_EV_MSC の LEFTOVER_CODE〜。値はその量）を入れ（input_report）、目印がここへ届いたら、
- *     その軸の動き（同期つきの 1 つだけの組。もう回してあるので、回さない）に書き換えて流す（指を止めたとき、
- *     離したとき、離した後の慣性が止まったとき）。待ち行列がいっぱいで入れられなければ、ためたままにして、
- *     次の動きか、次に途切れたときに流す。ためた分は、次の触れ方が始まっても捨てない（もう回してある量なので、
- *     角度が変わっても、そのまま流せる）。
+ *     残っている分（整数の部分）は、そのトラックパッドの、その動き（カーソルか、スクロールか）が FLUSH_MS より
+ *     長く途切れたときに流す（指を止めたとき、離したとき、離した後の慣性が止まったとき）: 同じ入力デバイスの
+ *     待ち行列に、軸ごとの目印の入力（INPUT_EV_MSC の LEFTOVER_CODE〜）を入れ（input_report）、目印がここへ
+ *     届いたときに、その軸に残っている分を取り出して、その軸の動き（同期つきの 1 つだけの組。もう回してあるので、
+ *     回さない）に書き換えて流す（残っていなければ、目印を捨てる）。
+ *     - 残りを取り出すのは、目印が届いたとき（入力を配るスレッド）なので、前の入力は、後ろの入力処理をもう通り
+ *       終えている（後ろで捨てられて、取り消す分を、流してしまうことがない）。そのため、入力を、待ち行列を通して
+ *       1 つのスレッドで配る方式（CONFIG_INPUT_MODE_THREAD。Zephyr の既定）でだけ使える。
+ *     - 待ち行列がいっぱいで目印を入れられなければ、FLUSH_MS 後に入れ直す。
+ *     - ためた分は、次の触れ方が始まっても捨てない（もう回してある量なので、角度が変わっても、そのまま流せる）。
  *     目印は、リスナーとほかの処理では何もしない（split_link.c の合図は INPUT_MSC_SCAN で、別の code）。
  *
  * (2) 動きをキーに変える処理（tp_keys.c。この入力処理のすぐ後）へ: (1) の遅れがあると、向きの判定と、指を離した
@@ -64,13 +68,18 @@
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
-/* 動きが途切れたときに残っている分の目印（リスナーが何もしない INPUT_EV_MSC。code は、ほかで使っていない番号から 4 つ。
+/* 残っている分を流す目印（リスナーが何もしない INPUT_EV_MSC。code は、ほかで使っていない番号から 4 つ。
  * leftover_axes の順） */
 #define LEFTOVER_TYPE INPUT_EV_MSC
 #define LEFTOVER_CODE 0x40
 #define LEFTOVER_AXES 4
 /* 動きがこれより長く途切れたら、残っている分を流す */
 #define FLUSH_MS 30
+
+/* 残っている分は、目印が届いたとき（入力を配るスレッド）に取り出す。前の入力が、後ろの入力処理を通り終えた後に
+ * なるのは、入力を 1 つのスレッドで順に配る方式のときだけ */
+BUILD_ASSERT(IS_ENABLED(CONFIG_INPUT_MODE_THREAD),
+             "tp-angle needs CONFIG_INPUT_MODE_THREAD (leftover movement is flushed in the input thread)");
 
 /* 見分ける入力デバイス（トラックパッド）の数 */
 #define MAX_SLOTS 4
@@ -202,6 +211,9 @@ struct axis_pair {
     bool x_sent, y_sent;
     /* tp_keys.c へ渡す分: 回した後の量で、まだ渡していない分（ONE 倍。組の最後に、整数の部分を渡す） */
     int64_t exact_x, exact_y;
+    /* 最後に動きを回した時刻と、その後、途切れたか（残っている分を流すか）をまだ確かめていないか */
+    uint32_t moved_ms;
+    bool check_flush;
 };
 
 struct slot {
@@ -295,6 +307,8 @@ static void rotate(struct slot *s, struct input_event *event) {
     s->exact_dy = event->sync ? take_whole(&p->exact_y) : 0;
 
     // 後ろへ: 届いた入力 1 つに、1 つの軸の分を載せる
+    p->moved_ms = k_uptime_get_32();
+    p->check_flush = true;
     p->x += to_x;
     p->y += to_y;
     bool out_x;
@@ -364,35 +378,51 @@ bool tp_angle_is_leftover(const struct device *dev) {
     return leftover;
 }
 
-/* 目印の code の順（LEFTOVER_CODE + 番号）: カーソルの X・Y、スクロールの横・縦。値は、入力に載せる値
- * （横ホイールは、指を左へ動かした量） */
+/* 目印の code の順（LEFTOVER_CODE + 番号）: カーソルの X・Y、スクロールの横・縦 */
 static const uint16_t leftover_axes[LEFTOVER_AXES] = {INPUT_REL_X, INPUT_REL_Y, INPUT_REL_HWHEEL,
                                                       INPUT_REL_WHEEL};
 
-/* 動きが途切れた: 残っている分（整数の部分）を、目印にして待ち行列に入れる */
+/* 途切れた動き（トラックパッドごと、カーソル・スクロールごと）に残っている分があれば、その軸の目印を待ち行列に
+ * 入れる。まだ途切れていない動きがあれば、途切れる時刻にもう一度確かめる */
 static void flush_work_handler(struct k_work *work) {
     ARG_UNUSED(work);
+    // 次に確かめるまでの時間（-1 なら、確かめるものがない）
+    int32_t next_ms = -1;
     for (size_t i = 0; i < MAX_SLOTS; i++) {
-        for (size_t axis = 0; axis < LEFTOVER_AXES; axis++) {
-            // ためた分から取り出して、待ち行列に入れる（入れられなければ、ためた分に戻す）
+        for (size_t pair = 0; pair < 2; pair++) {
+            bool send[2] = {false, false};
             k_spinlock_key_t key = k_spin_lock(&lock);
             struct slot *s = &slots[i];
-            struct axis_pair *p = axis < 2 ? &s->cursor : &s->scroll;
-            int64_t *acc = axis % 2 == 0 ? &p->x : &p->y;
-            const int32_t whole = s->dev != NULL ? take_whole(acc) : 0;
+            struct axis_pair *p = pair == 0 ? &s->cursor : &s->scroll;
             const struct device *dev = s->dev;
-            k_spin_unlock(&lock, key);
-            if (whole == 0) {
-                continue;
+            if (dev != NULL && p->check_flush) {
+                const uint32_t idle = k_uptime_get_32() - p->moved_ms;
+                if (idle >= FLUSH_MS) {
+                    // ここで見る量は目安（取り出すのは、目印が届いたとき）
+                    p->check_flush = false;
+                    send[0] = p->x / ONE != 0;
+                    send[1] = p->y / ONE != 0;
+                } else {
+                    const int32_t wait = FLUSH_MS - (int32_t)idle;
+                    next_ms = next_ms < 0 ? wait : MIN(next_ms, wait);
+                }
             }
-            const int32_t value = leftover_axes[axis] == INPUT_REL_HWHEEL ? -whole : whole;
-            if (input_report(dev, LEFTOVER_TYPE, LEFTOVER_CODE + axis, value, false, K_NO_WAIT) != 0) {
-                LOG_DBG("tp-angle: could not queue the leftover movement");
-                key = k_spin_lock(&lock);
-                *acc += (int64_t)whole * ONE;
-                k_spin_unlock(&lock, key);
+            k_spin_unlock(&lock, key);
+            for (size_t axis = 0; axis < 2; axis++) {
+                if (send[axis] && input_report(dev, LEFTOVER_TYPE, LEFTOVER_CODE + pair * 2 + axis, 0,
+                                               false, K_NO_WAIT) != 0) {
+                    // 待ち行列がいっぱい: 後で入れ直す
+                    LOG_DBG("tp-angle: could not queue the leftover marker");
+                    key = k_spin_lock(&lock);
+                    p->check_flush = true;
+                    k_spin_unlock(&lock, key);
+                    next_ms = next_ms < 0 ? FLUSH_MS : MIN(next_ms, FLUSH_MS);
+                }
             }
         }
+    }
+    if (next_ms >= 0) {
+        k_work_reschedule(&flush_work, K_MSEC(next_ms));
     }
 }
 
@@ -415,6 +445,7 @@ static int tp_angle_handle_event(const struct device *dev, struct input_event *e
          event->code == INPUT_REL_WHEEL || event->code == INPUT_REL_HWHEEL);
 
     bool rotated = false;
+    bool drop = false;
     k_spinlock_key_t key = k_spin_lock(&lock);
     struct slot *s = find_slot(event->dev, true);
     if (s != NULL) {
@@ -426,11 +457,21 @@ static int tp_angle_handle_event(const struct device *dev, struct input_event *e
     if (s == NULL) {
         // 見分けられる数を超えた入力デバイス: 何もしない
     } else if (is_leftover) {
-        // 残っていた分の動きに書き換える（もう回してある）
-        event->type = INPUT_EV_REL;
-        event->code = leftover_axes[event->code - LEFTOVER_CODE];
-        event->sync = true;
-        s->leftover_event = true;
+        // この軸に残っている分を取り出して、その動きに書き換える（もう回してある）。前の入力は、後ろの入力処理を
+        // 通り終えているので、ここにあるのは、通した動きの残りだけ
+        const size_t axis = event->code - LEFTOVER_CODE;
+        struct axis_pair *p = axis < 2 ? &s->cursor : &s->scroll;
+        const int32_t whole = take_whole(axis % 2 == 0 ? &p->x : &p->y);
+        if (whole == 0) {
+            drop = true;
+        } else {
+            event->type = INPUT_EV_REL;
+            event->code = leftover_axes[axis];
+            // ドライバは、横ホイールを、指を左へ動かした量で送る
+            event->value = event->code == INPUT_REL_HWHEEL ? -whole : whole;
+            event->sync = true;
+            s->leftover_event = true;
+        }
     } else if (is_touch) {
         s->touch_known = true;
         if (event->value) {
@@ -450,8 +491,13 @@ static int tp_angle_handle_event(const struct device *dev, struct input_event *e
     k_spin_unlock(&lock, key);
 
     if (rotated) {
-        // 動きが途切れたら、残っている分を流す
-        k_work_reschedule(&flush_work, K_MSEC(FLUSH_MS));
+        // 動きが途切れたら、残っている分を流す（もう予約してあれば、そのまま。途切れる時刻は flush_work_handler が
+        // 確かめ直す）
+        k_work_schedule(&flush_work, K_MSEC(FLUSH_MS));
+    }
+    if (drop || (is_leftover && s == NULL)) {
+        // 残りのない目印は捨てる（リスナーが何もしない入力のまま止める）
+        return ZMK_INPUT_PROC_STOP;
     }
     return ZMK_INPUT_PROC_CONTINUE;
 }
