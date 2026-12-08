@@ -120,7 +120,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 /* 1つの値の最大桁数（uint32_t の10進数） */
 #define MAX_DIGITS 10
 /* 1回の送信で送る操作（押す／離す）の上限。設定がこれに収まるかはビルド時に確かめる */
-#define MAX_STEPS 64
+#define MAX_STEPS 128
 /* 1つの値で送る操作の最大数（Alt の押す・離すと、最大 MAX_DIGITS 桁のタップ） */
 #define MAX_STEPS_PER_CODE (2 + 2 * MAX_DIGITS)
 /* IME オフ・オンと Num Lock の前後のタップで送る操作の最大数 */
@@ -130,8 +130,8 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 /* Num Lock を切り替えてから、PC の報告より自分の記録を優先する時間 */
 #define ASSUME_MS 3000
 
-/* 1 回に送る文字の数の上限（引数の数） */
-#define MAX_CODES 2
+/* 1 回に送る文字の数の上限（キーの引数は 2 つ。文の表（behavior_text.c）は、この数までまとめて渡す） */
+#define MAX_CODES ALT_CODE_SEND_MAX
 
 struct behavior_alt_code_config {
     uint32_t tap_ms;
@@ -647,48 +647,45 @@ static int alt_code_keycode_listener(const zmk_event_t *eh) {
 ZMK_LISTENER(behavior_alt_code_keys, alt_code_keycode_listener);
 ZMK_SUBSCRIPTION(behavior_alt_code_keys, zmk_keycode_state_changed);
 
-static int on_alt_code_binding_pressed(struct zmk_behavior_binding *binding,
-                                       struct zmk_behavior_binding_event event) {
-    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
-    const struct behavior_alt_code_config *cfg = dev->config;
-
+/* 文字コードの並び codes（1〜MAX_CODES 個。0 は書けない）を送る分として、待ち行列に並べる（キーを押したときと、
+ * 文の表（alt_code_send）から使う）。戻り値: 0 = 並べた / 負の値 = 並べていない（何も送らない） */
+static int enqueue_press(const struct behavior_alt_code_config *cfg,
+                         const struct zmk_behavior_binding_event *event, const uint32_t *codes,
+                         size_t codes_len, uint8_t cursor_left) {
 #if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
     if (kana_mode_exiting()) {
         // かな配列モードの解除処理中（IME オフの後に Alt コードや IME オンが送られないよう捨てる）
         LOG_DBG("Kana mode exiting, dropped alt code press");
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -EPERM;
     }
 #endif
-
-    // 1 つ目の引数は、下 16 ビットが文字コード、その上が ← を送る回数（ALT_BACK・ALT_PAIR）
-    const uint32_t first = binding->param1 & ALT_CODE_MASK;
-    if (first == 0) {
+    if (codes_len == 0 || codes_len > MAX_CODES) {
         LOG_WRN("Alt code: no character code");
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -EINVAL;
     }
     if (pending_count >= MAX_PENDING) {
         LOG_WRN("Too many pending alt code presses, ignoring");
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -ENOSPC;
     }
     // Alt コードで送る文字は、直前の文字の履歴（&ctx）に入れられないので、履歴を空にする
     context_reset();
-    pending[pending_count++] = (struct pending_press){
+    struct pending_press *press = &pending[pending_count++];
+    *press = (struct pending_press){
         .cfg = cfg,
-        // 2 文字目が 0 なら、1 文字だけ送る
-        .codes = {first, binding->param2 & ALT_CODE_MASK},
-        .codes_len = (binding->param2 & ALT_CODE_MASK) != 0 ? 2 : 1,
-        .cursor_left = (binding->param1 >> ALT_BACK_SHIFT) & ALT_BACK_MASK,
+        .codes_len = codes_len,
+        .cursor_left = cursor_left,
         .endpoint = zmk_endpoints_selected(),
     };
+    memcpy(press->codes, codes, codes_len * sizeof(codes[0]));
 #if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
     // behavior queue の末尾に目印を並べる。それより前の送信（かななど）が終わったら alt_code_on_marker が
     // 呼ばれる（キューの処理が待ち時間で止まっていなければ、この中ですぐ呼ばれる）。並べられなければ、この押下は
     // 取り消す（並べられないのは満杯か「離す」の再試行中で、目印は処理されていないので、この分は待ち行列の末尾に
     // 残っている）。alt_code_on_marker は初期化のときに登録してある
-    if (kana_output_add_marker(&event) < 0) {
+    if (kana_output_add_marker(event) < 0) {
         pending_count--;
         LOG_WRN("Behavior queue busy/full, dropped alt code press");
-        return ZMK_BEHAVIOR_OPAQUE;
+        return -ENOSPC;
     }
 #else
     // かな入力のモジュールがない: 待つ送信もないので、すぐに送り始めてよい
@@ -698,6 +695,29 @@ static int on_alt_code_binding_pressed(struct zmk_behavior_binding *binding,
     // 戻す）。押下を受け付けて並べられたときだけ（受け付けなかった押下では、レイヤーをそのままにする。
     // 並べた後に、Alt・Win が押されていたり接続先が変わったりして送らずに捨てた場合は、もう終えている）
     word_layer_finish_all();
+    return 0;
+}
+
+int alt_code_send(const struct device *dev, const struct zmk_behavior_binding_event *event,
+                  const uint32_t *codes, size_t codes_len, uint8_t cursor_left) {
+    return enqueue_press(dev->config, event, codes, codes_len, cursor_left);
+}
+
+bool alt_code_is_idle(void) { return !busy && pending_count == 0; }
+
+static int on_alt_code_binding_pressed(struct zmk_behavior_binding *binding,
+                                       struct zmk_behavior_binding_event event) {
+    const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
+
+    // 1 つ目の引数は、下 16 ビットが文字コード、その上が ← を送る回数（ALT_BACK・ALT_PAIR）。
+    // 2 文字目が 0 なら、1 文字だけ送る
+    const uint32_t codes[] = {binding->param1 & ALT_CODE_MASK, binding->param2 & ALT_CODE_MASK};
+    if (codes[0] == 0) {
+        LOG_WRN("Alt code: no character code");
+        return ZMK_BEHAVIOR_OPAQUE;
+    }
+    enqueue_press(dev->config, &event, codes, codes[1] != 0 ? 2 : 1,
+                  (binding->param1 >> ALT_BACK_SHIFT) & ALT_BACK_MASK);
     return ZMK_BEHAVIOR_OPAQUE;
 }
 

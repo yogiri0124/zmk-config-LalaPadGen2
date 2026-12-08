@@ -126,6 +126,11 @@ void kana_output_set_marker_handler(kana_output_marker_cb_t cb);
  *         -ENOSPC = キューが満杯で並べていない */
 int kana_output_add_marker(const struct zmk_behavior_binding_event *event);
 
+/* 文の表（behavior_text.c）用の目印。使い方と決まりは、上の目印（kana_output_set_marker_handler・
+ * kana_output_add_marker）と同じ（別々に登録でき、どちらの目印も、並べた順に処理される） */
+void kana_output_set_text_marker_handler(kana_output_marker_cb_t cb);
+int kana_output_add_text_marker(const struct zmk_behavior_binding_event *event);
+
 /* 完了の合図 (&kana_sync) がキューで処理されたときに behavior_kana_sync.c から呼ばれる。
  * token は kana_output.c が並べた合図の番号（1 から。0 や未知の番号は何もしない） */
 void kana_output_on_sync(uint32_t token);

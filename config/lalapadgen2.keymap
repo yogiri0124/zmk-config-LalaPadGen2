@@ -10,6 +10,7 @@
 #include <dt-bindings/lalapad/alt.h>
 #include <dt-bindings/lalapad/ctx.h>
 #include <dt-bindings/lalapad/trigger.h>
+#include <dt-bindings/lalapad/text.h>
 #include <dt-bindings/lalapad/latch.h>
 #include <dt-bindings/lalapad/seq.h>
 #include <dt-bindings/lalapad/tp_keys.h>
@@ -175,6 +176,22 @@
     // 例:  usb_layer { on = <TG_OUT_USB>; bindings = <&tog 5>, <&tog 5>; };
     triggers {
         compatible = "zmk,triggers";
+    };
+
+    // 文の表（自作モジュール lalapad/ の zmk,texts）。&text 番号 で、ここに書いた文を送る。番号は、書いた順に 0 から
+    // （途中に足すと後ろの番号がずれるので、後ろに足す）。子ノード 1 つが文 1 つ:
+    // - steps = <...>;   送るものの並び（200 個まで）
+    //     A、RET、LS(UP)、LC(S)   キー 1 つ（修飾キーつきも書ける）      TX_ALT(0x9085)   Alt コードで 1 文字（&alt と同じ文字コード）
+    //     TX_KANA(KN_KA)          かな 1 文字（かな配列モード中だけ）     TX_KANJI(KJ_…)   漢字 1 文字（かな配列モード中だけ）
+    //     TX_REP(7)               次の 1 つを 7 回                        TX_WAIT(100)     そこまでを送り終えてから 100 ms 待つ
+    // - ime;             かな配列モードでないとき、キーの前に IME オンを送る（&seq の SQ_IME と同じ）
+    // キー・かな・漢字は、かなと同じ送り方（先に打ったかなを追い越さない。送る間は、押している Shift・Ctrl を隠す）。
+    // Alt コードの文字は、alt-code に書いたキー（&alt）と同じ送り方。
+    // 例:  cut  { steps = <HOME RET TX_REP(3) SPACE LEFT>; };        sel7 { steps = <TX_REP(7) LS(UP)>; };
+    //      name { steps = <TX_ALT(0x9085) TX_ALT(0x91BA)>; };        // 「水村」
+    texts {
+        compatible = "zmk,texts";
+        alt-code = <&alt>;
     };
 
     // トラックパッドのモードの一覧（自作モジュール lalapad/ の zmk,tp-modes）。番号は上の TP_ と同じ順番。
@@ -395,6 +412,15 @@
             display-name = "Carry";
             #binding-cells = <2>;
             timeout-ms = <10000>;
+        };
+
+        // --- text: 文を送る（自作モジュール lalapad/ の zmk,behavior-text） ---
+        // 上の texts に書いた文を、番号で選んで送る: &text 0。押したときに 1 回送る（長さは、引数に縛られない）。
+        // 短い記号・カッコは、今までどおり &seq・&alt で書ける
+        text: text {
+            compatible = "zmk,behavior-text";
+            display-name = "Text";
+            #binding-cells = <1>;
         };
 
         // --- burst: キーをまとめて送り、押している間くり返す（自作モジュール lalapad/ の zmk,behavior-burst） ---

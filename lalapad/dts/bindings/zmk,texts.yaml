@@ -1,0 +1,26 @@
+# 文の表（zmk,behavior-text、&text 番号 で送る）。keymap のルートに 1 つだけ置く。
+# 子ノード 1 つが文 1 つ。番号は、書いた順に 0 から:
+#   steps = <HOME RET TX_REP(3) SPACE LEFT>;   送るものの並び（1〜200 個。書けるものは dt-bindings/lalapad/text.h）
+#   ime;                                       かな配列モードでないとき、キーの前に IME オンを送る（&seq の SQ_IME と同じ）
+# キー・かな・漢字は、かなと同じ送信の列で送る（先に打ったかなを追い越さない。送る間は、押している Shift・Ctrl を隠す）。
+# Alt コードの文字は、alt-code に書いた Alt コードのキー（&alt）と同じ送り方で送る。
+
+description: Table of texts (sequences of keys, Alt-code characters, kana) sent by the text behavior
+
+compatible: "zmk,texts"
+
+properties:
+  alt-code:
+    type: phandle
+    description: TX_ALT の文字を送るときに使う Alt コードのキーの定義（&alt。書かなければ、TX_ALT は送らない）
+
+child-binding:
+  description: 文 1 つ
+  properties:
+    steps:
+      type: array
+      required: true
+      description: 送るものの並び（1〜200 個）
+    ime:
+      type: boolean
+      description: かな配列モードでないとき、キーの前に IME オンを送る

@@ -44,6 +44,10 @@ target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_CONTEXT app PRIVATE
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_MORPH app PRIVATE
   src/behavior_morph.c
 )
+# 文の表（&text。キー・Alt コードの文字・かなの並びを送る。かなの送信の列と、Alt コードの送り方を使う）
+target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_TEXT app PRIVATE
+  src/behavior_text.c
+)
 # キーをまとめて送り、押している間くり返すキー（&burst）
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_BURST app PRIVATE
   src/behavior_burst.c

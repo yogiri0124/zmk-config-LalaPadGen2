@@ -84,6 +84,7 @@ BUILD_ASSERT(KANA_OUTPUT_PROP(chord_ms) >= 0 && KANA_OUTPUT_PROP(chord_ms) <= 20
 #define SYNC_MARKER 2
 #define SYNC_MASK_ON 3
 #define SYNC_MASK_OFF 4
+#define SYNC_TEXT_MARKER 5
 
 /* ---- 送信キュー ---- */
 
@@ -382,11 +383,31 @@ int kana_output_add_marker(const struct zmk_behavior_binding_event *event) {
     return 0;
 }
 
+static kana_output_marker_cb_t text_marker_cb;
+
+void kana_output_set_text_marker_handler(kana_output_marker_cb_t cb) { text_marker_cb = cb; }
+
+int kana_output_add_text_marker(const struct zmk_behavior_binding_event *event) {
+    kanji_chord_flush();
+    if (release_pending()) {
+        return -EBUSY;
+    }
+    if (zmk_behavior_queue_add(event, sync_binding(SYNC_TEXT_MARKER), true, 0) < 0) {
+        return -ENOSPC;
+    }
+    return 0;
+}
+
 void kana_output_on_sync(uint32_t token) {
     switch (token) {
     case SYNC_MARKER:
         if (marker_cb != NULL) {
             marker_cb();
+        }
+        return;
+    case SYNC_TEXT_MARKER:
+        if (text_marker_cb != NULL) {
+            text_marker_cb();
         }
         return;
     case SYNC_MASK_ON:
