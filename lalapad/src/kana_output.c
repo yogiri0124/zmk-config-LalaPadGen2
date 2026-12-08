@@ -278,6 +278,26 @@ static int queue_ime_on(const struct zmk_behavior_binding_event *event, enum kan
     return ret;
 }
 
+int kana_output_send_recorded(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
+                              size_t keys_len, enum kana_ime ime, uint32_t token) {
+    // 預かっているかなを先に決める（kana_output_send_keys の中でも決めるが、ここで決まった分の履歴が、
+    // 下で入れる履歴より前に入るのは、どちらでも同じ。失敗して空にするときも、先に決めておく）
+    kanji_chord_flush();
+    const int ret = kana_output_send_keys(event, keys, keys_len, ime);
+    if (ret < 0) {
+        context_reset();
+        return ret;
+    }
+    if (token != 0) {
+        context_record(token);
+        return ret;
+    }
+    for (size_t i = 0; i < keys_len; i++) {
+        context_record_key(keys[i]);
+    }
+    return ret;
+}
+
 int kana_output_send_keys(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
                           size_t keys_len, enum kana_ime ime) {
     kanji_chord_flush();

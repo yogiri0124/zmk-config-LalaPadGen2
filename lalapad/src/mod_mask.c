@@ -23,6 +23,8 @@ uint8_t mod_mask_current(void) {
     return combined;
 }
 
+uint8_t mod_mask_get(enum mod_mask_owner owner) { return owner_mods[owner]; }
+
 void mod_mask_set(enum mod_mask_owner owner, uint8_t mods) {
     owner_mods[owner] = mods;
 

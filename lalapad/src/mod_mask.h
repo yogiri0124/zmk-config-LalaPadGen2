@@ -16,6 +16,7 @@ enum mod_mask_owner {
     MOD_MASK_KANA,     /* かな・記号の打鍵の列（kana_output.c） */
     MOD_MASK_ALT_CODE, /* Alt コードの送信（behavior_alt_code.c） */
     MOD_MASK_MORPH,    /* 修飾キーで出すキーが変わるキー（behavior_morph.c） */
+    MOD_MASK_REPLAY,   /* Alt コードが預かった入力を通す間、預かったときに隠していた分（behavior_alt_code.c） */
     MOD_MASK_OWNER_COUNT,
 };
 
@@ -26,3 +27,6 @@ void mod_mask_set(enum mod_mask_owner owner, uint8_t mods);
 
 /* いま隠している修飾キー（和集合） */
 uint8_t mod_mask_current(void);
+
+/* owner が、いま隠したい修飾キー。読むだけなので、どのスレッドから呼んでもよい */
+uint8_t mod_mask_get(enum mod_mask_owner owner);

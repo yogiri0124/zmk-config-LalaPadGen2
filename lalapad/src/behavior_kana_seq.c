@@ -39,9 +39,7 @@
 
 #include <dt-bindings/lalapad/seq.h>
 
-#include "context.h"
 #include "kana_output.h"
-#include "kanji_chord.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
@@ -91,16 +89,10 @@ static int on_kana_seq_binding_pressed(struct zmk_behavior_binding *binding,
         return ZMK_BEHAVIOR_OPAQUE;
     }
 
-    // 同時押しの判定で預かっているかなを、先に決めて送る（送るのも、履歴に入るのも、この打鍵より前にする）
-    kanji_chord_flush();
-    // 直前の文字の履歴（&ctx）には、打鍵 1 つずつを、ふつうのキーと同じ決まりで入れる（送っている間の
+    // IME オンを登録できなかったとき（または「離す」を再試行中）は、順番を守るため打鍵は送らない。
+    // 直前の文字の履歴（&ctx）には、打鍵 1 つずつを、ふつうのキーと同じ決まりで入れる（送れたときだけ。送っている間の
     // キーコードの出来事は、履歴に数えないため）
-    for (size_t i = 0; i < keys_len; i++) {
-        context_record_key(keys[i]);
-    }
-
-    // IME オンを登録できなかったとき（または「離す」を再試行中）は、順番を守るため打鍵は送らない
-    const int ret = kana_output_send_keys(&event, keys, keys_len, ime);
+    const int ret = kana_output_send_recorded(&event, keys, keys_len, ime, 0);
     if (ret < 0) {
         // -EBUSY / -ENOSPC: その打鍵から先は登録していない。-EAGAIN: 「離す」は自動で再試行される。
         // いずれも残りは送っていない（順番が崩れないように）

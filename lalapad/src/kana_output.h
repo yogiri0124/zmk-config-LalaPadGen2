@@ -82,9 +82,23 @@ enum kana_ime {
 int kana_output_send_keys(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
                           size_t keys_len, enum kana_ime ime);
 
+/* 打鍵の列 keys を送り（kana_output_send_keys）、直前の文字の履歴（&ctx。context.h）を、送ったものに合わせる。
+ * 文字を送る behavior（かな・漢字・打鍵の列・文）は、どれもここから送る（履歴の扱いを 1 か所にまとめる）。
+ * - すべて並べられたとき: token が 0 でなければ、その 1 文字（CX_KANA(…)・CX_KANJI(…)）として履歴に足す。
+ *   0 なら、keys を 1 つずつ、ふつうのキーと同じ決まりで履歴に反映する。
+ * - 並べられなかった・途中で打ち切ったとき: 履歴を空にする（PC に何が届いたかわからないので、出していない文字で
+ *   &ctx の規則が合ったり、くり返したりしないように）。
+ * 同時押しの判定で預かっているかなは、先に決めて送る（送るのも、履歴に入るのも、この列より前になる）。
+ * 戻り値は kana_output_send_keys と同じ */
+int kana_output_send_recorded(const struct zmk_behavior_binding_event *event, const uint32_t *keys,
+                              size_t keys_len, enum kana_ime ime, uint32_t token);
+
 /* かな 1 文字（KN_…）を、&kana_key を押したときと同じ送り方で 1 回送る（behavior_kana.c。直前の文字で出すものが
- * 変わるキー &ctx が使う）。かな配列モードでないとき・解除処理中・かなでない番号（編集用のキーを含む）は送らない */
-void kana_output_send_kana(const struct zmk_behavior_binding_event *event, uint32_t id);
+ * 変わるキー &ctx と、文の表が使う）。
+ * 戻り値: 0 = 送った / -EINVAL = かなでない番号（編集用のキーを含む） / -EPERM = かな配列モードでない・解除処理中
+ *         （どちらも何も送っていない） / そのほかの負の値 = 並べられなかった・途中で打ち切った
+ *         （kana_output_send_keys と同じ意味） */
+int kana_output_send_kana(const struct zmk_behavior_binding_event *event, uint32_t id);
 
 /* かな・漢字・打鍵の列・IME オン／オフの打鍵を送っている最中か（送信キューで「修飾キーを隠す」合図が処理されてから、
  * 「戻す」合図が処理されるまで）。この間のキーコードの出来事は、列の打鍵（behavior_context.c が、履歴に数えない） */

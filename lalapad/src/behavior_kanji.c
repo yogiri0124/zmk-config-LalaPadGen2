@@ -31,9 +31,7 @@
 #include <dt-bindings/lalapad/ctx.h>
 #include <dt-bindings/zmk/keys.h>
 
-#include "context.h"
 #include "kana_output.h"
-#include "kanji_chord.h"
 #include "kanji_output.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -63,15 +61,11 @@ int kanji_output_send(const struct zmk_behavior_binding_event *event, uint32_t i
 
     const uint32_t keys[] = {SEMICOLON, kanji_letters[id / 26], kanji_letters[id % 26]};
 
-    // 同時押しの判定で預かっているかなを、先に決めて送る（送るのも、履歴に入るのも、この漢字より前にする。
-    // 同時押しで決まった漢字を送るときは、預かっている分はもうない）
-    kanji_chord_flush();
-    // 直前の文字の履歴（&ctx）には、符号の打鍵ではなく、漢字 1 文字として入れる
-    context_record(CX_KANJI(id));
-
     // かなと同じく、しばらく打っていなかったら IME オンを先に送る（kana_output の ime-resync-ms が 0 なら送らない）。
-    // 登録できなかったときは、順番を守るため残りを送らない
-    const int ret = kana_output_send_keys(event, keys, ARRAY_SIZE(keys), KANA_IME_RESYNC);
+    // 登録できなかったときは、順番を守るため残りを送らない。
+    // 直前の文字の履歴（&ctx）には、符号の打鍵ではなく、漢字 1 文字として入れる（送れたときだけ）
+    const int ret =
+        kana_output_send_recorded(event, keys, ARRAY_SIZE(keys), KANA_IME_RESYNC, CX_KANJI(id));
     if (ret < 0) {
         // -EBUSY / -ENOSPC: その打鍵から先は登録していない。-EAGAIN: 「離す」は自動で再試行される
         LOG_WRN("Behavior queue busy/full (err %d), dropped (rest of) kanji id %u", ret, id);
