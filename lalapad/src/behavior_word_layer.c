@@ -8,17 +8,25 @@
  * - キーコード（continue-list と ignore-*。別枠）: 出たキーコードが当てはまれば続ける。位置のないもの
  *   （コンボで出すキーなど）にも効く。
  * 定義に書いたものと、キーを押したときの動き:
- * - 位置だけ: 並べていない位置のキーを押した瞬間に解除する。キーの処理（キーマップ・コンボ・hold-tap）より前に
- *   解除するので、そのキーは、戻った先のレイヤーのキーとして出る。キーコードは見ない。
+ * - 位置だけ: 並べていない位置のキーの「押す」を、キーマップが処理し終えたところで解除する。そのキーは、
+ *   このレイヤーのキーとして出て（このレイヤーで透過のキーなら、下のレイヤーのキー）、次のキーからは、戻った先の
+ *   レイヤーのキーになる（そのキーの「離す」は、ZMK が押したときのレイヤーの割り当てで処理する）。
+ *   見るのは、キーマップに届いた順（押した順ではない）: コンボや hold-tap が預かったキーは、預かりが解けて
+ *   キーマップに届いたときに数える。このため、キーマップの listener より後ろに置いた listener
+ *   （word_layer_tail.c）から知らせてもらう（word_layer_position_resolved）。前に置いた listener で見ると、
+ *   預けられたキーがまだ出ていないうちに解除して、そのキーが下のレイヤーのキーになる。
+ *   キーマップに届かないキー（成立したコンボのキー、リーダーキーが預かっている間のキー）は数えない。
+ *   キーコードは見ない。
  * - キーコードだけ: 当てはまらないキーコードの「押す」が届いたら解除する（そのキーは、このレイヤーのキーとして
  *   出た後。urob/zmk-auto-layer（MIT。ZMK Contributors）の auto-layer と同じ）。
  * - 両方: 並べた位置のキーは続ける（そのキーが出すキーコードでは解除しない）。並べていない位置のキーは、
  *   このレイヤーのキーとして出て、出たキーコードで決める。キーコードがどのキーから出たかは、最後に押したキーの
- *   位置で見分ける（並べた位置のキーを押してから、次にキーを押すまでに届いたキーコードは、そのキーのものとする）。
+ *   位置で見分ける（並べた位置のキーを押してから、次にキーを押すまでに届いたキーコードは、そのキーのものとする。
+ *   こちらは、キーコードが出る前に位置を知る必要があるので、コンボ・hold-tap・キーマップより前にある、この
+ *   ファイルの listener で見る）。
  * 位置で見るのは、キーマップのキー（位置 0〜ZMK_KEYMAP_LEN-1。トラックパッドのクリック・ジェスチャーの位置を含む）の
  * 「押す」。このレイヤーを始めたキーの位置は、どちらにも数えない（もう一度押したときの解除や、長押しの引き継ぎは、
- * そのキーの behavior が行う）。リーダーキーが預かっている間のキーは届かない。
- * この listener は ZMK 本体（コンボ・hold-tap・キーマップ）より前に呼ばれる（自作モジュールは先にリンクされる）。
+ * そのキーの behavior が行う。同じレイヤーの Num Word のキーをほかの位置にも置くなら、その位置も並べる）。
  *
  * auto-layer と同じ動きに、次を足したもの:
  * - ほかの操作（&mo のキーを離した、&to など）でそのレイヤーが解除されたら、こちらも終わる
@@ -237,18 +245,43 @@ static bool position_listed(const struct behavior_word_layer_config *cfg, uint32
     return false;
 }
 
-/* キーマップのキーを押した: 位置で見る定義のレイヤーを、続けるか解除するか決める */
+/* 位置だけで見る定義か（位置を並べてあって、キーコードの条件がない） */
+static bool positions_only(const struct behavior_word_layer_config *cfg) {
+    return cfg->num_continue_positions > 0 && !cfg->by_keycode;
+}
+
+/* キーマップのキーの「押す」を、キーマップが処理し終えた（word_layer_tail.c から。キーマップに届いた順）:
+ * 位置だけで見る定義のレイヤーを、続けるか解除するか決める */
+void word_layer_position_resolved(uint32_t position) {
+    if (position >= ZMK_KEYMAP_LEN) {
+        return;
+    }
+    for (int i = 0; i < MAX_ACTIVE; i++) {
+        struct active_word_layer *w = &actives[i];
+        if (!w->active || !positions_only(w->config)) {
+            continue;
+        }
+        // 始めたキー: もう一度押したときの解除・長押しの引き継ぎは、そのキーの behavior が行う
+        if (position != w->position && !position_listed(w->config, position)) {
+            // このキーは、このレイヤーのキーとして処理された後。次のキーからは、戻った先のレイヤーのキーになる
+            finish(w);
+        }
+    }
+}
+
+/* キーマップのキーを押した（キーマップに届く前）: 位置とキーコードの両方で見る定義のレイヤーで、この後に届く
+ * キーコードが、続ける位置のキーのものかを覚える */
 static void on_position_pressed(uint32_t position) {
     for (int i = 0; i < MAX_ACTIVE; i++) {
         struct active_word_layer *w = &actives[i];
-        if (!w->active || w->config->num_continue_positions == 0 || position == w->position) {
+        if (!w->active || w->config->num_continue_positions == 0 || !w->config->by_keycode) {
+            continue;
+        }
+        if (position == w->position) {
+            // 始めたキー: もう一度押したときの解除・長押しの引き継ぎは、そのキーの behavior が行う
             continue;
         }
         w->position_continues = position_listed(w->config, position);
-        if (!w->position_continues && !w->config->by_keycode) {
-            // 位置だけの定義: いま解除する（このキーは、戻った先のレイヤーのキーとして出る）
-            finish(w);
-        }
     }
 }
 
@@ -259,8 +292,7 @@ static void on_keycode_pressed(const struct zmk_keycode_state_changed *kc) {
         if (!w->active) {
             continue;
         }
-        if (w->config->num_continue_positions > 0 &&
-            (!w->config->by_keycode || w->position_continues)) {
+        if (positions_only(w->config) || w->position_continues) {
             // 位置だけの定義はキーコードを見ない。両方の定義では、続ける位置のキーが出したキーコードでは解除しない
             continue;
         }
