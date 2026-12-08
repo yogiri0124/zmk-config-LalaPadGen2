@@ -653,7 +653,7 @@
             display-name = "Default";
             bindings = <
             &kp F  &kp D  &kp L  &kp W  &kp J  &kp MINUS  &kp P  &kp O  &kp U  &kp DOT
-            &kp S  &kp T  &mt3 LALT H  &mt3 RSHFT C  &kp Y  &kp Q  &mt3 RALT N  &mt3 RGUI A  &kp E  &kp I
+            &kp S  &kp T  &mt3 LALT H  &mt3 RSHFT C  &kp Y  &kp Q  &kp N  &kp A  &kp E  &kp I
             &kp X  &kp K  &kp M  &kp G  &kp V  &kp Z  &kp B  &kp SQT  &kp FSLH  &kp COMMA
             &none  &none  &kp LALT  &num_mo SECONDARY_LAYER SECONDARY_LAYER  &mt3 LSHFT R  &kp RET  &kp BSPC  &mt3 RCTRL SPACE  &mo TERTIARY_LAYER  &kp RGUI  &none  &none
             &tog CONTROL_LAYER  &kp RIGHT  &kp DOWN  &kp LEFT  &kp UP  &kp UP  &kp LEFT  &kp DOWN  &kp RIGHT  &kana_sw KANA_SW_ON
