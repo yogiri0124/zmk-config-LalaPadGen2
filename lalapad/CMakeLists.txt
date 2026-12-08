@@ -1,4 +1,4 @@
-# このリポジトリの自作モジュール（かな入力・記号キー・漢字入力、直前の文字で出すものが変わるキー、修飾キーで出すキーが変わるキー、キーの固定（修飾キー・クリックなど）・固定の解除、
+# このリポジトリの自作モジュール（かな入力・記号キー・漢字入力、直前の文字で出すものが変わるキー、修飾キーで出すキーが変わるキー、リーダーキー、キーの固定（修飾キー・クリックなど）・固定の解除、
 # オートマウスレイヤー、レイヤーの固定、Num Word、Alt コード入力、修飾キーを押したままキーを続けて送るキー、
 # トラックパッドのモード（カーソル低速・スクロールスナップ・キー操作に変える）、キー位置の送信、
 # トラックパッドのキー位置の出来事の中継）。
@@ -14,6 +14,9 @@ target_sources_ifdef(CONFIG_LALAPAD_CENTRAL app PRIVATE src/mod_mask.c)
 # 最初に足す: 入力スレッドから出たキー位置の出来事を預かり、ほかのモジュール（と ZMK 本体）の処理を
 # システムワークキューで行わせるため（listener はリンクの順に呼ばれる）
 target_sources_ifdef(CONFIG_ZMK_POSITION_RELAY app PRIVATE src/position_relay.c)
+# リーダーキー（&leader）は、中継のすぐ後に足す: 始まっている間のキー位置の出来事を、ほかのモジュール（と ZMK 本体）に
+# 渡さずに受け取るため
+target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_LEADER app PRIVATE src/behavior_leader.c)
 if(CONFIG_ZMK_BEHAVIOR_KANA)
   target_sources(app PRIVATE
     src/kana_output.c

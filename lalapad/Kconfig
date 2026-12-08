@@ -65,6 +65,11 @@ config ZMK_BEHAVIOR_MORPH
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_MORPH_ENABLED)
 
+config ZMK_BEHAVIOR_LEADER
+    bool "Leader key (zmk,behavior-leader, zmk,leader-sequences)"
+    default y
+    depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_BEHAVIOR_LEADER_ENABLED)
+
 config ZMK_BEHAVIOR_ALT_CODE
     bool "Windows Alt code behavior (zmk,behavior-alt-code)"
     default y

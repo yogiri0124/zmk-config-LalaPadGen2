@@ -1,0 +1,39 @@
+# リーダーキー（zmk,behavior-leader、&leader）の並びの表。keymap のルートに 1 つだけ置く。
+# 子ノード 1 つが並び 1 つ:
+#   key-positions = <18 20>;   リーダーキーのあとに順に押すキーの位置（1〜8 個。トラックパッドの位置 52〜67 も書ける）
+#   bindings = <&mc3>;         出すキー 1 つ（押してすぐ離す。&kp・マクロ・&kana_key など何でもよい）
+#   layers = <KANA_LAYER>;     このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも）
+#   leader = <1>;              どのリーダーキーの並びか（&leader の引数。書かなければ 0）
+# 同じ位置の並びがいくつも当てはまるときは、layers に書いた有効なレイヤーがいちばん上のものを使う
+# （layers のない並びは、いちばん下）。
+
+description: Sequences for the leader key behavior
+
+compatible: "zmk,leader-sequences"
+
+properties:
+  timeout-ms:
+    type: int
+    default: 1000
+    description: >
+      リーダーキー・並びのキーを押してから、この時間、次のキーを押さなければやめる
+      （そこまでの並びが、表の並びのどれかと同じなら、そのキーを出してからやめる）
+
+child-binding:
+  description: 並び 1 つ
+  properties:
+    key-positions:
+      type: array
+      required: true
+      description: リーダーキーのあとに順に押すキーの位置（1〜8 個）
+    bindings:
+      type: phandle-array
+      required: true
+      description: 出すキー 1 つ
+    layers:
+      type: array
+      description: このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも）
+    leader:
+      type: int
+      default: 0
+      description: どのリーダーキーの並びか（&leader の引数）

@@ -1,0 +1,10 @@
+# リーダーキー（引数 1 つ: リーダーの番号。ふつうは 0）。押して離したあと、キーを順に押すと、
+# keymap のルートの zmk,leader-sequences に書いた並びのキーを出す（&leader 0 → D → T で日付のマクロ、など）。
+# 並びはキーの位置で書くので、どのレイヤー（かなのレイヤーを含む）でも同じ位置で使える。
+# リーダーキーを置く数だけ定義を作らない（番号を引数で選ぶ: &leader 0、&leader 1）。
+
+description: Leader key (press it, then type a sequence of keys to trigger a binding)
+
+compatible: "zmk,behavior-leader"
+
+include: one_param.yaml

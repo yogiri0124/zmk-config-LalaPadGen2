@@ -124,6 +124,20 @@
         compatible = "zmk,context-rules";
     };
 
+    // リーダーキー（&leader）の並びの表（自作モジュール lalapad/ の zmk,leader-sequences。1 つだけ置く）。
+    // 子ノード 1 つが並び 1 つ（名前は自由）:
+    // - key-positions = <18 20>;   リーダーキーのあとに順に押すキーの位置（1〜8 個。トラックパッドの位置 52〜67 も書ける）
+    // - bindings = <&mc3>;         出すキー 1 つ（押してすぐ離す。&kp・マクロ・&kana_key など）
+    // - layers = <KANA_LAYER>;     このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも。同じ位置の並びが重なったら、
+    //                              layers に書いた有効なレイヤーがいちばん上のものを使う）
+    // - leader = <1>;              どのリーダーキーの並びか（&leader の引数。書かなければ 0）
+    // 並びのキーは、キーマップには渡らない（そのキーの割り当ては働かない）。表のどの並びにも続かないキーを押すと、何も出さずに終わる。
+    // timeout-ms（既定 1000）: キーを押してからこの時間、次のキーを押さなければやめる。ここに書く:  timeout-ms = <1000>;
+    // 例:  date { key-positions = <18 20>; bindings = <&kp F5>; };
+    leader_sequences {
+        compatible = "zmk,leader-sequences";
+    };
+
     // トラックパッドのモードの一覧（自作モジュール lalapad/ の zmk,tp-modes）。番号は上の TP_ と同じ順番。
     // &tp モード で、押している間だけトラックパッドの働きを変える（固定するときは &lock LT_TP モード など）。
     // モードを足すと、&tp でも固定のキーでも使える（キーの定義は足さない）。モードに書けること（組み合わせて書ける）:
@@ -267,6 +281,7 @@
         //   hold・lock・on・off・once: 固定     lock_clear: 固定の解除     lyr_hold: レイヤーの固定（固定のキーの対象）
         //   tp: トラックパッドのモード           carry: 修飾キーを押したままキーを続けて送る（Alt+Tab など）
         //   ctx: 直前の文字で出すものが変わるキー       morph: Shift を押しているかどうかで出すキーが変わる
+        //   leader: リーダーキー（押したあとのキーの並びで、キーを出す）
         //   seq: 打鍵の並び（記号・カッコ）      alt: Alt コードで送る文字   kana_: かな    num_: Num Word    link_: Chrome のリンク
         // display-name は、キーの上に出す短い名前（9 文字まで）。
 
@@ -352,6 +367,16 @@
             compatible = "zmk,behavior-morph";
             display-name = "Morph";
             #binding-cells = <2>;
+        };
+
+        // --- leader: リーダーキー（自作モジュール lalapad/ の zmk,behavior-leader） ---
+        // 押して離したあと、キーを順に押すと、上の leader_sequences に書いた並びのキーを出す。引数は、リーダーの番号
+        // （ふつうは &leader 0。並びの組を分けたいときに &leader 1 などを置き、並びに leader = <1>; と書く）。
+        // やめるには、時間切れを待つか、同じリーダーキーをもう一度押す
+        leader: leader {
+            compatible = "zmk,behavior-leader";
+            display-name = "Leader";
+            #binding-cells = <1>;
         };
 
         // --- ctx: 直前の文字で出すものが変わるキー（自作モジュール lalapad/ の zmk,behavior-context） ---
