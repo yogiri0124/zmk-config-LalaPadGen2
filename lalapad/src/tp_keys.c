@@ -3,7 +3,8 @@
  *
  * トラックパッドのモードのキー（zmk,behavior-tp。&tp TP_ARROW など）で、動きをキーに変えるモードを押している間だけ、トラックパッドの動きを
  * カーソル・スクロールの代わりに、決めておいたキー（behavior）の入力に変える。押していない間は何もせず通す。
- * トラックパッドのリスナーの入力処理の並びの、基準の角度（zmk,input-processor-tp-angle）のすぐ後に入れる。
+ * トラックパッドのリスナーの入力処理の並びの、基準の角度（zmk,input-processor-tp-angle）のすぐ後に入れる
+ * （回しているときは、動きの量を、入力の値ではなく tp_angle_exact から受け取る。組の最後の入力で、その組の全部）。
  * - タップ・ジェスチャー（BTN_0〜7。trackpad_key_behaviors がキー位置 52〜67 に変える）より前で、押している間の
  *   タップ・ジェスチャーを捨てる（矢印を出そうと軽く触れただけで、クリックにならないように）。捨てたボタンは
  *   「離した」も捨てる。押す前から押されていたボタンの「離した」は通す。
@@ -100,6 +101,7 @@
 #include "layer_lock.h"
 #include "scroll_snap_gate.h"
 #include "split_link.h"
+#include "tp_angle.h"
 #include "tp_keys.h"
 #include "tp_positions.h"
 #include "tp_side.h"
@@ -723,6 +725,11 @@ static bool convert_motion(struct axis_acc *acc, int32_t dx, int32_t dy, uint16_
     } else {
         // 決めた線に沿わない動きは捨てる
         acc->along += along_line(acc->line, dx, dy);
+        // 斜めの線は、組の X・Y がそろってから送る（線に垂直な動きは、X の分と Y の分が打ち消し合う。
+        // X だけで送ると、右上の後に左下、のように行き来する）
+        if ((acc->line == LINE_RISE || acc->line == LINE_FALL) && !frame_end) {
+            return false;
+        }
     }
 
     // 斜めの線は、沿った量を 1.414 倍の目盛りで持っている（x と y の和・差）ので、1 回分も 1.414 倍にする
@@ -815,6 +822,11 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
         return false;
     }
 
+    // 基準の角度で回しているときは、入力の値（回した量を、入力 1 つずつに載せ直したもの。1 組ぶん遅れることがある）
+    // ではなく、組ごとに正確に回した量を数える（組の最後の入力で、その組の全部が届く。tp_angle.h）
+    bool frame_end = event->sync;
+    tp_angle_exact(event->dev, &dx, &dy, &frame_end);
+
     if (s->gen != gen) {
         s->gen = gen;
         reset_motion(s);
@@ -838,7 +850,7 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
 
     if (hm != NULL && hm->mode->kind == TP_KEYS_KIND_STROKE && is_cursor) {
         if (!coasting) {
-            track_stroke(s, hm, dx, dy, event->sync);
+            track_stroke(s, hm, dx, dy, frame_end);
             *converted = true;
         }
         return true;
@@ -847,10 +859,10 @@ static bool handle_rel(struct slot *s, const struct input_event *event, bool *qu
         (is_cursor ? hm->cursor_dirs[s->side] : hm->scroll_dirs[s->side]) != 0) {
         if (!coasting) {
             *queued |= is_cursor ? convert_motion(&s->cursor, dx, dy, hm->mode->cursor_step, hm,
-                                                  s, 0, hm->cursor_dirs[s->side], event->sync)
+                                                  s, 0, hm->cursor_dirs[s->side], frame_end)
                                  : convert_motion(&s->scroll, dx, dy, hm->mode->scroll_step, hm,
                                                   s, hm->mode->dirs, hm->scroll_dirs[s->side],
-                                                  event->sync);
+                                                  frame_end);
             *converted = true;
         }
         return true;
