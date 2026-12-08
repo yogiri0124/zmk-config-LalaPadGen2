@@ -15,7 +15,8 @@
  *   制約: 区切りの後の分は、待っている間に打ったキー・かなより後になる（区切りのない文は、押したその場で全部並ぶ）。
  * - かな配列モードの解除処理中に押されたら、送らずに捨てる。送っている途中で解除が始まったとき・接続先が変わった
  *   ときは、残りを送らない。送信の列が満杯などで並べられなかったときも、残りを送らない（順番を守る）。
- * - 送っている途中に押した &text は、MAX_PENDING 個まで後ろに並べ、順に送る。
+ * - 送っている途中に押した &text は、MAX_PENDING 個まで後ろに並べ、順に送る。どの文も、押したときの接続先に送る
+ *   （始めるまでに接続先が変わっていたら、送らない）。
  * - キーは、直前の文字の履歴（&ctx）に、ふつうのキーと同じ決まりで入れる（かな・漢字は送る側が入れる。
  *   Alt コードの文字は履歴を空にする）。
  *
@@ -41,6 +42,7 @@
 #include "alt_code.h"
 #include "context.h"
 #include "kana_output.h"
+#include "kanji_chord.h"
 #include "kanji_output.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -114,23 +116,24 @@ enum run_state {
     RUN_AWAIT_MARKER,
 };
 
-struct pending_text {
+/* 押された文 1 つ（押したときの出来事と、押したときの接続先） */
+struct text_job {
     const struct text *text;
     struct zmk_behavior_binding_event event;
+    struct zmk_endpoint_instance endpoint;
 };
 
 static bool running;
 static enum run_state state;
-static const struct text *cur;
-static struct zmk_behavior_binding_event cur_event;
-static struct zmk_endpoint_instance cur_endpoint;
+/* いま送っている文 */
+static struct text_job job;
 /* 次に送る steps の位置と、その 1 つをあと何回送るか（0 なら、まだ数えていない＝1 回） */
 static uint16_t idx;
 static uint16_t rep_left;
 /* IME オンつきの文で、IME オンをもう送ったか */
 static bool ime_done;
 
-static struct pending_text pending[MAX_PENDING];
+static struct text_job pending[MAX_PENDING];
 static size_t pending_count;
 
 static void run_work_cb(struct k_work *work);
@@ -138,8 +141,8 @@ static K_WORK_DELAYABLE_DEFINE(run_work, run_work_cb);
 
 /* 次に送るもの（なければ false）。くり返し（TX_REP）は、ここで数に直す */
 static bool peek(uint32_t *token) {
-    while (idx < cur->len) {
-        const uint32_t t = cur->steps[idx];
+    while (idx < job.text->len) {
+        const uint32_t t = job.text->steps[idx];
         if (TOKEN_PAGE(t) == TX_PAGE_REP && TOKEN_MODS(t) == 0) {
             // 次の 1 つをくり返す（続けて書いた TX_REP は、後のものを使う。最後に書いた TX_REP は何もしない）
             rep_left = MAX(t & 0xFF, 1);
@@ -176,18 +179,25 @@ static bool is_key(uint32_t token) {
            TOKEN_ARG(token) != 0;
 }
 
-static void start(const struct text *text, const struct zmk_behavior_binding_event *event);
+static void run(void);
 
-/* 今の文を終える（残りは送らない）。待っている文があれば、次を始める */
+/* 今の文を終える（残りは送らない）。待っている文があれば、次を始める（始めた文がその場で終われば、その次も） */
 static void finish(void) {
     running = false;
     k_work_cancel_delayable(&run_work);
-    if (pending_count > 0) {
-        const struct pending_text next = pending[0];
-        pending_count--;
-        memmove(&pending[0], &pending[1], pending_count * sizeof(pending[0]));
-        start(next.text, &next.event);
+    if (pending_count == 0) {
+        return;
     }
+    job = pending[0];
+    pending_count--;
+    memmove(&pending[0], &pending[1], pending_count * sizeof(pending[0]));
+    running = true;
+    state = RUN_READY;
+    idx = 0;
+    rep_left = 0;
+    ime_done = false;
+    // 最初の区切りまでは、その場で並べる（後から打ったキー・かなに追い越されないように）
+    run();
 }
 
 /* たまったキーを、送信の列に並べる。並べられなければ false */
@@ -198,14 +208,16 @@ static bool flush_keys(const uint32_t *keys, size_t *keys_len) {
     enum kana_ime ime = KANA_IME_NONE;
     if (kana_input_enabled()) {
         ime = KANA_IME_RESYNC;
-    } else if (cur->ime && !ime_done) {
+    } else if (job.text->ime && !ime_done) {
         ime = KANA_IME_ALWAYS;
     }
     ime_done = true;
+    // 同時押しの判定で預かっているかなを、先に決めて送る（送るのも、履歴に入るのも、このキーより前にする）
+    kanji_chord_flush();
     for (size_t i = 0; i < *keys_len; i++) {
         context_record_key(keys[i]);
     }
-    const int ret = kana_output_send_keys(&cur_event, keys, *keys_len, ime);
+    const int ret = kana_output_send_keys(&job.event, keys, *keys_len, ime);
     *keys_len = 0;
     if (ret < 0) {
         LOG_WRN("Text: behavior queue busy/full (err %d), dropped the rest", ret);
@@ -218,7 +230,7 @@ static bool flush_keys(const uint32_t *keys, size_t *keys_len) {
 static void add_marker(void) {
     state = RUN_AWAIT_MARKER;
     // 並べたその場で処理されることがある（text_on_marker が、state を RUN_READY に戻してワークを予約する）
-    if (kana_output_add_text_marker(&cur_event) < 0) {
+    if (kana_output_add_text_marker(&job.event) < 0) {
         state = RUN_NEED_MARKER;
         k_work_schedule(&run_work, K_MSEC(POLL_MS));
     }
@@ -241,7 +253,7 @@ static void run(void) {
         k_work_schedule(&run_work, K_MSEC(POLL_MS));
         return;
     }
-    if (kana_mode_exiting() || !zmk_endpoint_instance_eq(zmk_endpoints_selected(), cur_endpoint)) {
+    if (kana_mode_exiting() || !zmk_endpoint_instance_eq(zmk_endpoints_selected(), job.endpoint)) {
         LOG_DBG("Text: kana mode exiting or endpoint changed, dropped the rest");
         finish();
         return;
@@ -272,7 +284,7 @@ static void run(void) {
         if (codes_len > 0) {
             if (alt_dev == NULL) {
                 LOG_WRN("Text: no alt-code in the texts node, skipped Alt-code characters");
-            } else if (alt_code_send(alt_dev, &cur_event, codes, codes_len, 0) < 0) {
+            } else if (alt_code_send(alt_dev, &job.event, codes, codes_len, 0) < 0) {
                 LOG_WRN("Text: could not send Alt-code characters, dropped the rest");
                 finish();
                 return;
@@ -295,11 +307,11 @@ static void run(void) {
             }
 #if TEXT_HAS_KANA
             if (is_kana(token)) {
-                kana_output_send_kana(&cur_event, TOKEN_ARG(token));
+                kana_output_send_kana(&job.event, TOKEN_ARG(token));
             }
 #endif
 #if TEXT_HAS_KANJI
-            if (is_kanji(token) && kanji_output_send(&cur_event, TOKEN_ARG(token)) < 0) {
+            if (is_kanji(token) && kanji_output_send(&job.event, TOKEN_ARG(token)) < 0) {
                 LOG_DBG("Text: kanji was not sent");
             }
 #endif
@@ -338,19 +350,6 @@ static void text_on_marker(void) {
     }
 }
 
-static void start(const struct text *text, const struct zmk_behavior_binding_event *event) {
-    running = true;
-    state = RUN_READY;
-    cur = text;
-    cur_event = *event;
-    cur_endpoint = zmk_endpoints_selected();
-    idx = 0;
-    rep_left = 0;
-    ime_done = false;
-    // 最初の区切りまでは、その場で並べる（後から打ったキー・かなに追い越されないように）
-    run();
-}
-
 static int on_text_binding_pressed(struct zmk_behavior_binding *binding,
                                    struct zmk_behavior_binding_event event) {
     if (binding->param1 >= TEXT_COUNT) {
@@ -362,16 +361,19 @@ static int on_text_binding_pressed(struct zmk_behavior_binding *binding,
         LOG_DBG("Kana mode exiting, dropped text");
         return ZMK_BEHAVIOR_OPAQUE;
     }
-    const struct text *text = &texts[binding->param1];
-    if (running) {
-        if (pending_count >= MAX_PENDING) {
-            LOG_WRN("Text: too many pending texts, ignoring");
-            return ZMK_BEHAVIOR_OPAQUE;
-        }
-        pending[pending_count++] = (struct pending_text){.text = text, .event = event};
+    if (pending_count >= MAX_PENDING) {
+        LOG_WRN("Text: too many pending texts, ignoring");
         return ZMK_BEHAVIOR_OPAQUE;
     }
-    start(text, &event);
+    // 待ちの列に並べる。送っている文がなければ、すぐに始める（finish が、列の先頭を始める）
+    pending[pending_count++] = (struct text_job){
+        .text = &texts[binding->param1],
+        .event = event,
+        .endpoint = zmk_endpoints_selected(),
+    };
+    if (!running) {
+        finish();
+    }
     return ZMK_BEHAVIOR_OPAQUE;
 }
 

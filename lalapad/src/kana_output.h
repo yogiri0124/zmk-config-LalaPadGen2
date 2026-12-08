@@ -90,6 +90,15 @@ void kana_output_send_kana(const struct zmk_behavior_binding_event *event, uint3
  * 「戻す」合図が処理されるまで）。この間のキーコードの出来事は、列の打鍵（behavior_context.c が、履歴に数えない） */
 bool kana_output_sending(void);
 
+/* トラックパッドのクリック・ジェスチャーを使った（カーソルが別の入力欄に移ったかもしれず、IME の状態がわからない）:
+ * 次の IME オンつきの列で、IME オンを必ず送る。キー位置 52〜67 の押下は kana_output.c が自分で見ている。キー位置の
+ * 出来事を通らないもの（トラックパッドの区画のタップ・ジェスチャーのキー。tp_keys.c）が呼ぶ。システムワークキューから呼ぶ */
+#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
+void kana_output_pointer_used(void);
+#else
+static inline void kana_output_pointer_used(void) {}
+#endif
+
 /* かな配列モード中で、かつ解除処理中でなければ true（&kana_key の入力を受け付ける） */
 bool kana_input_enabled(void);
 

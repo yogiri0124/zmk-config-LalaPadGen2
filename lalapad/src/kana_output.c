@@ -252,6 +252,8 @@ static int64_t last_char_ms;
  * トラックパッドのクリック・ジェスチャーで false に戻す */
 static bool char_sent;
 
+void kana_output_pointer_used(void) { char_sent = false; }
+
 /* ime に従って、必要なら IME オン (LANGUAGE_1) のタップをキューに並べる（enum kana_ime の説明のとおり）。
  * 戻り値: 0 = 送らなくてよい、または登録できた / -EBUSY・-ENOSPC = 登録できなかった（次に呼んだときに改めて送る）
  *         -EAGAIN = 「押す」だけ登録できた（「離す」は自動で再試行する） */
@@ -477,7 +479,7 @@ static int kana_output_listener(const zmk_event_t *eh) {
     const struct zmk_position_state_changed *pos = as_zmk_position_state_changed(eh);
     if (pos != NULL && pos->state && pos->position >= POS_TP_FIRST &&
         pos->position <= POS_TP_LAST) {
-        char_sent = false;
+        kana_output_pointer_used();
     }
     return ZMK_EV_EVENT_BUBBLE;
 }

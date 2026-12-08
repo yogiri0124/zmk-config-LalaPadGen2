@@ -33,6 +33,7 @@
 
 #include "context.h"
 #include "kana_output.h"
+#include "kanji_chord.h"
 #include "kanji_output.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -62,6 +63,9 @@ int kanji_output_send(const struct zmk_behavior_binding_event *event, uint32_t i
 
     const uint32_t keys[] = {SEMICOLON, kanji_letters[id / 26], kanji_letters[id % 26]};
 
+    // 同時押しの判定で預かっているかなを、先に決めて送る（送るのも、履歴に入るのも、この漢字より前にする。
+    // 同時押しで決まった漢字を送るときは、預かっている分はもうない）
+    kanji_chord_flush();
     // 直前の文字の履歴（&ctx）には、符号の打鍵ではなく、漢字 1 文字として入れる
     context_record(CX_KANJI(id));
 

@@ -94,6 +94,7 @@
 #include <dt-bindings/zmk/hid_usage_pages.h>
 
 #include "cursor_slow.h"
+#include "kana_output.h"
 #include "layer_lock.h"
 #include "scroll_snap_gate.h"
 #include "split_link.h"
@@ -211,6 +212,8 @@ struct action {
     uint16_t tap_ms;
     /* 動かした量で送る分（そのキーを押している間だけ送る。待っておける数を限る） */
     bool motion;
+    /* 区画のタップ・ジェスチャーのキー（クリックなど。押すときに、IME の状態がわからなくなったと知らせる） */
+    bool pointer;
 };
 
 /* 以下はすべて lock で守る（入力スレッドとシステムワークキューから触る） */
@@ -436,6 +439,11 @@ static void invoke(const struct action *a, bool pressed) {
         .source = ZMK_POSITION_STATE_CHANGE_SOURCE_LOCAL,
 #endif
     };
+    if (pressed && a->pointer) {
+        // 区画のタップ・ジェスチャーのキー: トラックパッドのクリック・ジェスチャーのキー位置（52〜67）を押したときと
+        // 同じく、IME の状態がわからなくなったものとして扱う（キー位置の出来事を通らないので、ここで知らせる）
+        kana_output_pointer_used();
+    }
     // ここから送るキーは、打鍵に数えない（すぐに出るキーコードだけ見分けられる。マクロなど、後から出る分は数える）
     invoking = true;
     zmk_behavior_invoke_binding(a->binding, event, pressed);
@@ -836,10 +844,10 @@ static void zone_end(struct slot *s) {
         s->zone_seq = 0;
     }
     if (mode != NULL && mode->scroll_snap) {
-        scroll_snap_gate_hold(false);
+        scroll_snap_gate_hold_dev(s->dev, false);
     }
     if (mode != NULL && mode->cursor_slow) {
-        cursor_slow_hold(false);
+        cursor_slow_hold_dev(s->dev, false);
     }
 }
 
@@ -855,11 +863,12 @@ static void zone_begin(struct slot *s, uint16_t x, uint16_t y) {
         return;
     }
     s->zone_on = true;
+    // 低速・スナップも、このトラックパッドだけ（モードのキーは、どのトラックパッドでも）
     if (mode->cursor_slow) {
-        cursor_slow_hold(true);
+        cursor_slow_hold_dev(s->dev, true);
     }
     if (mode->scroll_snap) {
-        scroll_snap_gate_hold(true);
+        scroll_snap_gate_hold_dev(s->dev, true);
     }
     if (mode->keys == NULL) {
         return;
@@ -971,22 +980,29 @@ static bool handle_key(struct slot *s, const struct input_event *event, bool *qu
     const uint8_t bit = BIT(event->code - INPUT_BTN_0);
     if (event->value) {
         // 押すたびに決め直す（前に捨てた押下の「離した」が届かなかったときに、後の「離した」を捨てないように）
-        bool drop_button = touch_rejected(s) || active_mode(s->dev) != NULL;
+        // 決める順番: 打鍵中の誤タッチ（捨てる）→ 区画のタップ・ジェスチャー（代わりのキー）→ キーを送るモード（捨てる）。
+        // 区画のキーは、モードより先に見る（区画に mode と bindings の両方を書いたとき、区画のモードが働いている間や、
+        // モードのキーを押している間でも、その区画のタップ・ジェスチャーのキーを出す）
+        bool drop_button = touch_rejected(s);
         if (!drop_button && s->zone != NULL && s->zone->gestures != NULL &&
             !is_trans(&s->zone->gestures[event->code - INPUT_BTN_0])) {
-            // 区画のタップ・ジェスチャー: 代わりのキーを押してすぐ離す（ボタンは捨てる）
+            // 代わりのキーを押してすぐ離す（ボタンは捨てる）
             if (queue_len < QUEUE_LEN) {
                 queue[queue_len++] = (struct action){
                     .binding = &s->zone->gestures[event->code - INPUT_BTN_0],
                     .layer = zmk_keymap_layer_default(),
                     .position = ZONE_POSITION(s->side),
                     .tap_ms = ZONE_TAP_MS,
+                    .pointer = true,
                 };
                 *queued = true;
             } else {
                 dropped++;
             }
             drop_button = true;
+        }
+        if (!drop_button) {
+            drop_button = active_mode(s->dev) != NULL;
         }
         WRITE_BIT(s->buttons_dropped, event->code - INPUT_BTN_0, drop_button);
         return (s->buttons_dropped & bit) != 0;

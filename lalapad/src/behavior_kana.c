@@ -212,6 +212,8 @@ void kana_output_send_kana(const struct zmk_behavior_binding_event *event, uint3
         LOG_DBG("Kana input disabled, dropped kana id %u", id);
         return;
     }
+    // 同時押しの判定で預かっているかなを、先に決めて送る（送るのも、履歴に入るのも、このかなより前にする）
+    kanji_chord_flush();
     send_kana(event, id);
 }
 

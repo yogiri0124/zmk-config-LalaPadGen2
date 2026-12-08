@@ -9,8 +9,9 @@
  *   見直しはシステムワークキューのワークで行う）。同じワークの中で有効にしてすぐ解除されたレイヤーなど、
  *   見直す前に元に戻った状態では、何も出さない。
  * - キーは ZMK の behavior の列（zmk_behavior_queue。マクロと同じ列）に預ける。出るのは、きっかけの出来事の
- *   処理が終わった後。押したままにはできない。列がいっぱいのときは、その件は「変わっていない」ままにして、
- *   RETRY_MS 後に見直す。
+ *   処理が終わった後。押したままにはできない。列がいっぱいで「押す」を預けられなかった件は「変わっていない」ままにして、
+ *   RETRY_MS 後に見直す。「押す」だけ預けられた件は、出したものとして扱い、「離す」を、預けられるまで預け直す
+ *   （その間に状態が元に戻っても、必ず離す）。
  * - キーは、キーマップにない位置（TRIGGER_POSITION）で、Default のレイヤーのキーとして呼ぶ。
  * - 件のキーが、別の件の状態を変えてもよい（次の見直しで出る）。互いに打ち消し合う件を書くと、出し続ける。
  * - 起動のときは、どの件も「成り立っていない」から始め、BOOT_DELAY_MS 後に 1 回目の見直しをする
@@ -168,9 +169,12 @@ static bool trigger_holds(const struct trigger *t) {
     return t->all;
 }
 
-/* キーを 1 回出す（列に預ける）。預けられなければ false */
-static bool tap(size_t index, const struct zmk_behavior_binding *binding) {
-    const struct zmk_behavior_binding_event event = {
+/* 「押す」だけ預けられたキー（列がいっぱいだった）。その「離す」は、状態がどう変わっても、預けられるまで必ず預け直す
+ * （NULL なら、ない） */
+static const struct zmk_behavior_binding *release_owed[ARRAY_SIZE(triggers)];
+
+static struct zmk_behavior_binding_event trigger_event(size_t index) {
+    return (struct zmk_behavior_binding_event){
         .layer = zmk_keymap_layer_default(),
         .position = TRIGGER_POSITION(index),
         .timestamp = k_uptime_get(),
@@ -178,14 +182,31 @@ static bool tap(size_t index, const struct zmk_behavior_binding *binding) {
         .source = ZMK_POSITION_STATE_CHANGE_SOURCE_LOCAL,
 #endif
     };
+}
+
+/* 預けそこねた「離す」を預ける。まだ残っていれば false */
+static bool settle_release(size_t index) {
+    if (release_owed[index] == NULL) {
+        return true;
+    }
+    const struct zmk_behavior_binding_event event = trigger_event(index);
+    if (zmk_behavior_queue_add(&event, *release_owed[index], false, WAIT_MS) < 0) {
+        return false;
+    }
+    release_owed[index] = NULL;
+    return true;
+}
+
+/* キーを 1 回出す（列に預ける）。「押す」を預けられなければ false（何も預けていない）。
+ * 「押す」だけ預けられたときは true（出したものとして扱い、「離す」は release_owed に残して預け直す） */
+static bool tap(size_t index, const struct zmk_behavior_binding *binding) {
+    const struct zmk_behavior_binding_event event = trigger_event(index);
     if (zmk_behavior_queue_add(&event, *binding, true, TAP_MS) < 0) {
         return false;
     }
     if (zmk_behavior_queue_add(&event, *binding, false, WAIT_MS) < 0) {
-        // 「押す」だけ預けられた: 「離す」を預けられるまで、この件は変わっていないままにして見直す
-        // （もう一度「押す」も預けることになるが、押したままにはならない）
         LOG_WRN("triggers: behavior queue is full");
-        return false;
+        release_owed[index] = binding;
     }
     return true;
 }
@@ -199,6 +220,11 @@ static void evaluate_work_cb(struct k_work *work) {
     bool retry = false;
     for (size_t i = 0; i < TRIGGER_COUNT; i++) {
         const struct trigger *t = &triggers[i];
+        // 前のキーの「離す」が残っている件は、それを預けるまで次のキーを出さない（押す・離すの順番を守る）
+        if (!settle_release(i)) {
+            retry = true;
+            continue;
+        }
         const bool now = trigger_holds(t);
         if (now == active[i]) {
             continue;
@@ -208,6 +234,7 @@ static void evaluate_work_cb(struct k_work *work) {
                 retry = true;
                 continue;
             }
+            retry |= release_owed[i] != NULL;
         }
         active[i] = now;
     }

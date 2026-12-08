@@ -108,6 +108,7 @@
 /* KANA_CHECK_MS は、かな入力のモジュールがないビルドでも使う（関数はかな入力のモジュールがあるときだけ呼ぶ） */
 #include "context.h"
 #include "kana_output.h"
+#include "kanji_chord.h"
 #include "alt_code.h"
 #include "mod_mask.h"
 #include "word_layer.h"
@@ -667,6 +668,10 @@ static int enqueue_press(const struct behavior_alt_code_config *cfg,
         LOG_WRN("Too many pending alt code presses, ignoring");
         return -ENOSPC;
     }
+#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_KANA)
+    // 同時押しの判定で預かっているかなを、先に決めて送る（その履歴を、下で空にした後に入れないように）
+    kanji_chord_flush();
+#endif
     // Alt コードで送る文字は、直前の文字の履歴（&ctx）に入れられないので、履歴を空にする
     context_reset();
     struct pending_press *press = &pending[pending_count++];

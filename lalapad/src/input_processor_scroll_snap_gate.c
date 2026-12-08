@@ -16,21 +16,14 @@
 #include <drivers/input_processor.h>
 
 #include "scroll_snap_gate.h"
+#include "tp_hold.h"
 
-/* 押している数（複数のキーで押していても正しく数える）。入力スレッドからも読むので atomic で持つ */
-static atomic_t hold_count;
+/* 押している数（全部のトラックパッドの分と、トラックパッドごとの分。tp_hold.h） */
+static struct tp_hold hold;
 
-void scroll_snap_gate_hold(bool on) {
-    if (on) {
-        atomic_inc(&hold_count);
-        return;
-    }
-    // 押した分だけ戻す（0 より小さくはしない）
-    atomic_val_t count = atomic_get(&hold_count);
-    while (count > 0 && !atomic_cas(&hold_count, count, count - 1)) {
-        count = atomic_get(&hold_count);
-    }
-}
+void scroll_snap_gate_hold(bool on) { tp_hold_set(&hold, NULL, on); }
+
+void scroll_snap_gate_hold_dev(const struct device *dev, bool on) { tp_hold_set(&hold, dev, on); }
 
 /* 初期化の優先度。渡し先の入力処理（processor プロパティ）より後にする必要がある
  * （Zephyr のビルド時チェック）。初期化する状態は持たない */
@@ -43,7 +36,7 @@ struct scroll_snap_gate_config {
 static int scroll_snap_gate_handle_event(const struct device *dev, struct input_event *event,
                                          uint32_t param1, uint32_t param2,
                                          struct zmk_input_processor_state *state) {
-    if (atomic_get(&hold_count) <= 0) {
+    if (!tp_hold_active(&hold, event->dev)) {
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
