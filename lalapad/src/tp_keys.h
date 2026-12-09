@@ -116,6 +116,14 @@ static inline const struct tp_keys_zone *tp_zone_find(uint8_t side, uint16_t x, 
 }
 #endif
 
+#if IS_ENABLED(CONFIG_ZMK_TP_TYPING)
+/* side のトラックパッドに今触れ始めたとき、打鍵してからどれだけの間の触れ方を無視するか（ミリ秒。0 なら無視しない。
+ * zmk,tp-typing の表から、トラックパッドと今のレイヤーで引く。入力スレッドから呼ぶ） */
+uint32_t tp_typing_ignore_ms(uint8_t side);
+#else
+static inline uint32_t tp_typing_ignore_ms(uint8_t side) { return 0; }
+#endif
+
 #if IS_ENABLED(CONFIG_ZMK_TP_KEYS)
 /* モードのキーを押した／離した（システムワークキューから呼ぶ）。最後に押したキーのモードが有効になる。
  * 離すときは、押したときと同じ mode とキー位置で呼ぶ */

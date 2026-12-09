@@ -1,0 +1,34 @@
+# 打鍵中の誤タッチを無視する時間の表。keymap のルートに 1 つだけ置く。子ノード 1 つが 1 件:
+#   pad = "right";            使うトラックパッド（"left"・"right"。書かなければ両方）
+#   layers = <KANA_LAYER>;    このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも）
+#   ignore-ms = <150>;        打鍵してから、この時間（ミリ秒）のうちに始まった触れ方を無視する（0 なら無視しない）
+# 文字などのキー（修飾キーを除くキーボードのキー）を押してから ignore-ms のうちに始まった触れ方は、指を離して次に
+# 触れるまで、まるごと捨てる（動き・タップ・ジェスチャー・離した後の慣性・区画）。先に触れていた指は、後から
+# 打鍵しても止まらない。
+# 当てはまるものがいくつもあるときは、先に書いたものを使う（レイヤーを書いたものを先に、いつでも使うものを後に書く）。
+# どれも当てはまらなければ、無視しない。
+# 使う 1 件は、触れ始めたときのトラックパッドとレイヤーで決める（打鍵したときのレイヤーではない）。
+# 実際に捨てるのは、トラックパッドのリスナーに入れた zmk,input-processor-tp-keys。
+
+description: Typing guard for the trackpads (ignore touches that start right after typing, per pad and per layer)
+
+compatible: "zmk,tp-typing"
+
+child-binding:
+  description: 1 件
+  properties:
+    pad:
+      type: string
+      default: "both"
+      enum:
+        - "both"
+        - "left"
+        - "right"
+      description: 使うトラックパッド（右は、分割の通信で届くもの）
+    layers:
+      type: array
+      description: このレイヤーのどれかが有効なときだけ使う（書かなければ、いつでも）
+    ignore-ms:
+      type: int
+      required: true
+      description: 打鍵してから、この時間のうちに始まった触れ方を無視する（ミリ秒。0〜60000。0 なら無視しない）

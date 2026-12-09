@@ -3,18 +3,10 @@
 # トラックパッドの動きをキーの入力に変え、タップ・ジェスチャーを捨てる（押していない間は何もせず通す）。
 # リスナーの入力処理の並びの先頭（タップ・ジェスチャーをキー位置に変える処理、速度の調整、
 # オートマウスレイヤーより前）に入れる。INPUT_BTN_TOUCH はここで止める（リスナーは使わない）。
+# 打鍵中の誤タッチ（keymap の表 zmk,tp-typing）も、ここで捨てる。
 
 description: Input processor that turns trackpad movement into behaviors while a trackpad mode with bindings is held
 
 compatible: "zmk,input-processor-tp-keys"
 
 include: ip_zero_param.yaml
-
-properties:
-  ignore-after-typing-ms:
-    type: int
-    default: 0
-    description: |
-      打鍵中の誤タッチを無視する時間（ミリ秒。0 なら使わない）。文字などのキー（修飾キーを除くキーボードのキー）を
-      押してから、この時間のうちに始まった触れ方は、指を離して次に触れるまで、まるごと捨てる（動き・タップ・
-      ジェスチャー・離した後の慣性・区画）。先に触れていた指は、後から打鍵しても止まらない。
