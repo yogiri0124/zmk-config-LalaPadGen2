@@ -1,9 +1,11 @@
 /*
  * 固定の behavior（zmk,behavior-latch。引数 2 つ: 対象の番号、対象に渡す引数）。
  * keymap には、形ごとのインスタンスを 1 つずつ置く（mode = <LATCH_HOLD> の hold、LATCH_TOGGLE の lock、LATCH_ON の on、
- * LATCH_OFF の off、LATCH_ONESHOT の once）。何に効かせるかは、対象の一覧（zmk,latch-targets の子ノード）から
- * 番号で選ぶ: &lock LT_KP LSHFT、&once LT_MKP LCLK、&on LT_TP TP_DIAL。対象を足すときは、一覧に 1 つ足すだけで、
- * どの形でも使える（キーの定義は足さない）。
+ * LATCH_OFF の off、LATCH_ONESHOT の once、LATCH_WORD の word）。何に効かせるかは、対象の一覧（zmk,latch-targets の
+ * 子ノード）から番号で選ぶ: &lock LT_KP LSHFT、&once LT_MKP LCLK、&on LT_TP TP_DIAL、&word LT_MO 2。対象を足すときは、
+ * 一覧に 1 つ足すだけで、どの形でも使える（キーの定義は足さない）。
+ * 対象と引数は、1 つ目の引数にまとめても書ける（LATCH(対象, 引数)。dt-bindings/lalapad/latch.h。2 つ目は 0）。
+ * 引数を 1 つしか渡せないところ（hold-tap の中のキーなど）に、どの形のキーも入れられる。
  * 対象の書き方は 3 つ:
  *   bindings = <&tp TP_ARROW>;              押している間だけ効くキー（引数は使わない。0 を書く）
  *   param-bindings = <&kp>;                 押している間だけ効くキーで、引数を割り当てのときに選ぶ（&lock LT_KP LSHFT）
@@ -16,14 +18,24 @@
  *
  * 状態は中のキー（behavior と引数の組）ごとに 1 つ持ち、どの形のキーからも同じ状態を見る
  * （同時に固定しておけるのは CONFIG_ZMK_BEHAVIOR_LATCH_MAX_ACTIVE 個まで。超えた分は固定しない）:
- *   オフ ／ 次のキーまで（待ち。次のキーを押した後は、そのキーを離すのを待つ）／ 固定
+ *   オフ ／ 次のキーまで（待ち。次のキーを押した後は、そのキーを離すのを待つ）／ 続けて打つ間だけ ／ 固定
  * mode ごとの、押したときの動き:
- *   LATCH_HOLD    : オフなら、押している間だけオンに（離したらオフに。すでにオンなら何もしない）
+ *   LATCH_HOLD    : オフなら、押している間だけオンに（離したらオフに。続けて打つ間だけのオンなら、引き継いで、
+ *                   離したらオフに。ほかの形でオンなら何もしない）
  *   LATCH_TOGGLE  : オフなら固定に、それ以外はオフに
  *   LATCH_ON      : 固定に（固定していれば何もしない。待ちなら固定に上げる）
  *   LATCH_OFF     : オフに
- *   LATCH_ONESHOT : オフなら待ちに、固定ならオフに。待ちの間にもう一度押したら、lock-on-repeat があれば固定に
- *                   （なければ待ちのまま）
+ *   LATCH_ONESHOT : オフなら待ちに、固定・続けて打つ間だけのオンならオフに。待ちの間にもう一度押したら、
+ *                   lock-on-repeat があれば固定に（なければ待ちのまま）
+ *   LATCH_WORD    : オフなら、すぐにオンに。離したときに、タップか長押しかを決める:
+ *                   - タップ（離すまでにほかのキー位置を押していなくて、押していた時間が tap-ms 以内）: 続けて打つ間
+ *                     だけのオンにする（続ける条件は latch_word.c の表。条件に合わないキーを打ったら終える）。
+ *                     終えるレイヤー（exit-layers）が有効なら、始めずにオフにする
+ *                   - 長押し: オフにする（押している間だけのオン。押している間は、続ける条件を見ない）
+ *                   続けて打つ間だけのオンのときに押したら、引き継ぐ（押している間は終えない）。離したら、タップでも
+ *                   長押しでもオフにする。ほかの形でオンなら、オフにする
+ *                   押していた時間は、behavior が呼ばれた時刻で測る（出来事の時刻ではない）: hold-tap のタップ側や
+ *                   コンボ・マクロから、押してすぐ離す形で呼ばれたときは、もとのキーを長く押していてもタップになる
  * 「次のキーまで」は ZMK 標準の &sk（既定の設定）と同じ決め方: 修飾キー以外のキーコードの「押す」が届いたら
  * そのキーに使い、そのキーを離したときにやめる。離す前に別のキーが押されたら（キーコードの「押す」か、キー位置の
  * 「押す」が届いたら。クリック・レイヤーのキー・修飾キーも含む）、その処理より先にやめる
@@ -41,6 +53,13 @@
  * 離す前に押した別のキーにも、そのままかかる（オフのキーは、送り終えるまで時間がかかることがある。かなモードは
  * 抜ける処理の間の入力を捨てるので、別のキーを押した時点でやめ始めると、そのキーが失われる）。
  * 時間では切らない。
+ *
+ * 「続けて打つ間だけ」を終えるとき（キーマップが処理し終えたキーの位置で終えるのは、キーマップの listener より
+ * 後ろの listener（latch_tail.c）から知らせてもらう。キーコードで終えるのは、この listener で見る。終える
+ * レイヤーが有効になったときは、その出来事の中でオフにするので、後に続く conditional layer の listener は、両方が
+ * 有効な状態を見ない）は、中のキーにすぐ「離した」を送る。Alt コードのキーを押したときも終える（latch_end_words。
+ * Alt コードは Alt とテンキーの数字を送るので、数字・修飾キーで続く条件だと、送っても終わらないため）。
+ * Alt コードのキーが自分で送るキーでは終えない。
  *
  * 次のときは、すべてオフにする:
  * - 接続先（USB・BLE プロファイル）が変わった（ZMK は接続先が変わると PC へ送る状態を消すが、修飾キーの押した数は
@@ -100,11 +119,13 @@
 #include <zmk/hid.h>
 #include <zmk/keymap.h>
 #include <zmk/keys.h>
+#include <zmk/matrix.h>
 
 #include <dt-bindings/lalapad/latch.h>
 
 #include "alt_code.h"
 #include "latch.h"
+#include "latch_word.h"
 #include "layer_lock.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -112,6 +133,8 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 struct behavior_latch_config {
     uint8_t mode;
     bool lock_on_repeat;
+    /* LATCH_WORD: 押してから離すまでがこの時間以内ならタップ */
+    uint16_t tap_ms;
 };
 
 /* 対象（zmk,latch-targets の子ノード 1 つ） */
@@ -141,6 +164,8 @@ enum latch_state {
     STATE_APPLIED,
     /* 次のキーまで（オンとオフの組）: 次のキー位置（key_position）が押された。その位置を離すのを待っている */
     STATE_APPLIED_POS,
+    /* 続けて打つ間だけ（word_down の間は、&word のキーを押している最中: タップか長押しかは、離したときに決める） */
+    STATE_WORD,
     STATE_LOCKED,
 };
 
@@ -172,6 +197,17 @@ struct latch_slot {
     uint32_t arm_seq;
     /* このボタン（ビット）のクリックを押したら、やめる（中のキーが &mkp の対象。なければ 0） */
     uint32_t release_buttons;
+    /* STATE_WORD: 続ける条件（表になければ NULL）と、始めた &word のキーの位置（続ける条件では数えない） */
+    const struct latch_word_rule *word_rule;
+    uint32_t word_position;
+    /* STATE_WORD: &word のキー（word_position）を押している最中。この間は、続ける条件を見ない */
+    bool word_down;
+    /* word_down の間: 押す前から続けて打つ間だけのオンだった（離したら、タップでもオフにする） */
+    bool word_was_on;
+    /* word_down の間: ほかのキー位置が押された（長押しとして扱う） */
+    bool word_interrupted;
+    /* word_down の間: &word のキーが押された時刻（behavior が呼ばれた時刻） */
+    int64_t word_pressed_at;
 };
 
 /* クリックで「次のキーまで」をやめる（&mkp の入力デバイスを見る） */
@@ -395,19 +431,34 @@ static const struct latch_target targets[] = {
     DT_FOREACH_CHILD_SEP(LATCH_TARGETS_NODE, LATCH_TARGET, (, ))};
 static const size_t targets_len = ARRAY_SIZE(targets);
 
-/* 割り当ての引数から、対象と中のキーを決める（対象の番号が一覧になければ NULL） */
-static const struct latch_target *resolve(const struct zmk_behavior_binding *binding,
-                                          struct zmk_behavior_binding *inner) {
-    if (binding->param1 >= targets_len) {
-        LOG_WRN("Latch: no target %d", binding->param1);
+/* 対象の番号と引数から、対象と中のキーを決める（対象の番号が一覧になければ NULL） */
+static const struct latch_target *resolve_target(uint32_t index, uint32_t arg,
+                                                 struct zmk_behavior_binding *inner) {
+    if (index >= targets_len) {
+        LOG_WRN("Latch: no target %d", index);
         return NULL;
     }
-    const struct latch_target *target = &targets[binding->param1];
+    const struct latch_target *target = &targets[index];
     *inner = target->on;
     if (target->param) {
-        inner->param1 = binding->param2;
+        inner->param1 = arg;
     }
     return target;
+}
+
+bool latch_resolve(uint32_t target, uint32_t arg, struct zmk_behavior_binding *inner) {
+    return resolve_target(target, arg, inner) != NULL;
+}
+
+/* 割り当ての引数から、対象と中のキーを決める。1 つ目の引数の上の 8 ビットが 0 でなければ、対象と引数を 1 つに
+ * まとめた書き方（LATCH(対象, 引数): 上の 8 ビットが対象の番号 + 1、下の 24 ビットが引数。2 つ目の引数は見ない） */
+static const struct latch_target *resolve(const struct zmk_behavior_binding *binding,
+                                          struct zmk_behavior_binding *inner) {
+    const uint32_t packed_target = binding->param1 >> 24;
+    if (packed_target != 0) {
+        return resolve_target(packed_target - 1, binding->param1 & BIT_MASK(24), inner);
+    }
+    return resolve_target(binding->param1, binding->param2, inner);
 }
 
 /* 固定の behavior からはオンにしていないが、ほかのキーでオンになっている（組の対象の state-layer のレイヤーが有効） */
@@ -457,6 +508,12 @@ static int on_latch_binding_pressed(struct zmk_behavior_binding *binding,
                 slot->held = true;
                 slot->held_position = event.position;
             }
+        } else if (slot->state == STATE_WORD) {
+            // 続けて打つ間だけのオンを引き継ぐ（もうオンなので、状態だけ変える。離したらオフにする）
+            slot->state = STATE_LOCKED;
+            slot->word_down = false;
+            slot->held = true;
+            slot->held_position = event.position;
         }
         break;
     case LATCH_TOGGLE:
@@ -470,9 +527,11 @@ static int on_latch_binding_pressed(struct zmk_behavior_binding *binding,
         if (slot == NULL) {
             set_on(target, &inner, STATE_LOCKED, &event);
         } else {
-            // 次のキーまでの待ち・押している間だけのオンを、固定に上げる（もうオンなので、状態だけ変える）
+            // 次のキーまでの待ち・続けて打つ間だけのオン・押している間だけのオンを、固定に上げる
+            // （もうオンなので、状態だけ変える）
             slot->state = STATE_LOCKED;
             slot->held = false;
+            slot->word_down = false;
         }
         break;
     case LATCH_OFF:
@@ -483,11 +542,32 @@ static int on_latch_binding_pressed(struct zmk_behavior_binding *binding,
     case LATCH_ONESHOT:
         if (slot == NULL) {
             set_on(target, &inner, STATE_PENDING, &event);
-        } else if (slot->state == STATE_LOCKED) {
+        } else if (slot->state == STATE_LOCKED || slot->state == STATE_WORD) {
             set_off(slot, event.timestamp);
         } else if (cfg->lock_on_repeat) {
             slot->state = STATE_LOCKED;
         }
+        break;
+    case LATCH_WORD:
+        if (slot == NULL) {
+            // 押した瞬間にオンにする。タップか長押しかは、離したときに決める
+            slot = set_on(target, &inner, STATE_WORD, &event);
+            if (slot == NULL) {
+                break;
+            }
+            slot->word_rule = latch_word_find_rule(&inner);
+        } else if (slot->state == STATE_WORD && !slot->word_down) {
+            // 続けて打つ間だけのオンを引き継ぐ（押している間は終えない。離したらオフにする）
+            slot->word_was_on = true;
+        } else {
+            // ほかの形でオン（固定・次のキーまで・押している間だけ）: オフにする
+            set_off(slot, event.timestamp);
+            break;
+        }
+        slot->word_down = true;
+        slot->word_position = event.position;
+        slot->word_interrupted = false;
+        slot->word_pressed_at = k_uptime_get();
         break;
     default:
         break;
@@ -499,19 +579,90 @@ static int on_latch_binding_released(struct zmk_behavior_binding *binding,
                                      struct zmk_behavior_binding_event event) {
     const struct device *dev = zmk_behavior_get_binding(binding->behavior_dev);
     const struct behavior_latch_config *cfg = dev->config;
-    if (cfg->mode != LATCH_HOLD) {
+    if (cfg->mode != LATCH_HOLD && cfg->mode != LATCH_WORD) {
         return ZMK_BEHAVIOR_OPAQUE;
     }
     struct zmk_behavior_binding inner;
     if (resolve(binding, &inner) == NULL) {
         return ZMK_BEHAVIOR_OPAQUE;
     }
-    // 押している間だけオンにしたものを、やめる（押している間に lock・on で固定に上げたものは、やめない）
     struct latch_slot *slot = find_slot(&inner);
-    if (slot != NULL && slot->held && slot->held_position == event.position) {
+    if (slot == NULL || slot->busy) {
+        return ZMK_BEHAVIOR_OPAQUE;
+    }
+    if (cfg->mode == LATCH_HOLD) {
+        // 押している間だけオンにしたものを、やめる（押している間に lock・on で固定に上げたものは、やめない）
+        if (slot->held && slot->held_position == event.position) {
+            set_off(slot, event.timestamp);
+        }
+        return ZMK_BEHAVIOR_OPAQUE;
+    }
+    // &word のキーを離した（押している間にほかの形のキーで状態が変わったものは、そのまま）
+    if (slot->state != STATE_WORD || !slot->word_down || slot->word_position != event.position) {
+        return ZMK_BEHAVIOR_OPAQUE;
+    }
+    slot->word_down = false;
+    const bool held = slot->word_interrupted || k_uptime_get() - slot->word_pressed_at > cfg->tap_ms;
+    if (held || slot->word_was_on || latch_word_exit_layer_active(slot->word_rule)) {
+        // 長押し（押している間だけのオン）だった／続いていたものをタップでやめる／終えるレイヤーが有効で始めない
         set_off(slot, event.timestamp);
     }
+    // それ以外はタップ: 続けて打つ間だけのオンにする（もうオンなので、そのまま）
     return ZMK_BEHAVIOR_OPAQUE;
+}
+
+/* ---- 続けて打つ間だけ（STATE_WORD）を終える ---- */
+
+/* 続ける条件を見る slot か（&word のキーを押している最中は見ない。中のキーに送っている最中も見ない） */
+static bool word_watching(const struct latch_slot *slot) {
+    return slot->used && !slot->busy && slot->state == STATE_WORD && !slot->word_down;
+}
+
+void latch_end_words(void) {
+    const int64_t now = k_uptime_get();
+    for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
+        if (word_watching(&slots[i])) {
+            set_off(&slots[i], now);
+        }
+    }
+}
+
+void latch_position_resolved(uint32_t position) {
+    if (position >= ZMK_KEYMAP_LEN) {
+        return;
+    }
+    const int64_t now = k_uptime_get();
+    for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
+        struct latch_slot *slot = &slots[i];
+        // 始めたキー: もう一度押したときにやめるのは、そのキーの behavior が行う
+        if (word_watching(slot) && position != slot->word_position &&
+            latch_word_ends_on_position(slot->word_rule, position)) {
+            // このキーは、オンのまま処理された後。次のキーからは効かない
+            set_off(slot, now);
+        }
+    }
+}
+
+/* キーコードの「押す」が届いた: キーコードで見る条件のものを、続けるか終えるか決める */
+static void end_words_on_keycode(const struct zmk_keycode_state_changed *kc) {
+    for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
+        struct latch_slot *slot = &slots[i];
+        // 組の対象は、位置でだけ見る（中のキーが自分でキーコードを後から送ることがある）
+        if (word_watching(slot) && !slot->target->pair &&
+            latch_word_ends_on_keycode(slot->word_rule, kc, slot->word_position)) {
+            set_off(slot, kc->timestamp);
+        }
+    }
+}
+
+/* layer が有効になった: 終えるレイヤー（exit-layers）なら終える */
+static void end_words_on_layer(zmk_keymap_layer_id_t layer, int64_t timestamp) {
+    for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
+        struct latch_slot *slot = &slots[i];
+        if (word_watching(slot) && latch_word_exits_on_layer(slot->word_rule, layer)) {
+            set_off(slot, timestamp);
+        }
+    }
 }
 
 static const struct behavior_driver_api behavior_latch_driver_api = {
@@ -715,11 +866,18 @@ static int latch_listener(const zmk_event_t *eh) {
         // 修飾キーは次のキーに数えない。Alt コードの送信が自分で送るキーも数えない（ふつうは ZMK 本体の hold-tap・
         // sticky key より後から流れてここには届かない。届くビルドのために見分ける）。この listener は Alt コードの
         // listener より前にある（CMakeLists.txt）ので、どの入力も届いた時点で見る
-        if (is_mod(kc->usage_page, kc->keycode) || alt_code_is_own_event(kc)) {
+        if (alt_code_is_own_event(kc)) {
             return ZMK_EV_EVENT_BUBBLE;
         }
         // この後で出来事を通し直すことがある（通し直すと元の出来事は使えない）ので、写しを見る
         const struct zmk_keycode_state_changed ev = *kc;
+        if (ev.state) {
+            // 続けて打つ間だけ: 修飾キーも見る（条件に合わなければ、修飾キーでも終える）
+            end_words_on_keycode(&ev);
+        }
+        if (is_mod(ev.usage_page, ev.keycode)) {
+            return ZMK_EV_EVENT_BUBBLE;
+        }
         if (ev.state) {
             sync_clicks();
         }
@@ -789,6 +947,13 @@ static int latch_listener(const zmk_event_t *eh) {
             if (!slot->used || slot->busy) {
                 continue;
             }
+            if (slot->state == STATE_WORD) {
+                // &word のキーを押している間に、ほかのキー位置が押された: 長押しとして扱う（離したらオフにする）
+                if (slot->word_down && pos->position != slot->word_position) {
+                    slot->word_interrupted = true;
+                }
+                continue;
+            }
             if (slot->state == STATE_APPLIED || used_by_click(slot)) {
                 end_oneshot(slot, pos->timestamp);
             } else if (slot->state == STATE_PENDING && slot->target->pair &&
@@ -804,6 +969,10 @@ static int latch_listener(const zmk_event_t *eh) {
     const struct zmk_layer_state_changed *ly = as_zmk_layer_state_changed(eh);
     if (ly != NULL) {
         if (ly->state) {
+            // 続けて打つ間だけ: 終えるレイヤーが有効になった（有効になった出来事の中でオフにする）
+            if (zmk_keymap_layer_active(ly->layer)) {
+                end_words_on_layer(ly->layer, ly->timestamp);
+            }
             return ZMK_EV_EVENT_BUBBLE;
         }
         for (size_t i = 0; i < ARRAY_SIZE(slots); i++) {
@@ -851,6 +1020,7 @@ static int latch_listener(const zmk_event_t *eh) {
     static const struct behavior_latch_config behavior_latch_config_##n = {                        \
         .mode = DT_INST_PROP(n, mode),                                                             \
         .lock_on_repeat = DT_INST_PROP(n, lock_on_repeat),                                         \
+        .tap_ms = DT_INST_PROP(n, tap_ms),                                                         \
     };                                                                                             \
     BEHAVIOR_DT_INST_DEFINE(n, NULL, NULL, NULL, &behavior_latch_config_##n, POST_KERNEL,          \
                             CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &behavior_latch_driver_api);

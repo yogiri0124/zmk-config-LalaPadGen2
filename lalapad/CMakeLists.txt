@@ -1,5 +1,5 @@
 # このリポジトリの自作モジュール（かな入力・記号キー・漢字入力、直前の文字で出すものが変わるキー、修飾キーで出すキーが変わるキー、リーダーキー、キーの固定（修飾キー・クリックなど）・固定の解除、
-# オートマウスレイヤー、レイヤーの固定、Num Word、Alt コード入力、修飾キーを押したままキーを続けて送るキー、
+# オートマウスレイヤー、レイヤーの固定、Alt コード入力、修飾キーを押したままキーを続けて送るキー、
 # トラックパッドのモード（カーソル低速・スクロールスナップ・キー操作に変える）、キー位置の送信、
 # トラックパッドのキー位置の出来事の中継）。
 # behavior と入力処理は keymap を処理する側（central）でだけビルドする（Kconfig の LALAPAD_CENTRAL で、
@@ -17,7 +17,7 @@ target_sources_ifdef(CONFIG_ZMK_POSITION_RELAY app PRIVATE src/position_relay.c)
 # リーダーキー（&leader）は、中継のすぐ後に足す: 始まっている間のキー位置の出来事を、ほかのモジュール（と ZMK 本体）に
 # 渡さずに受け取るため
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_LEADER app PRIVATE src/behavior_leader.c)
-# キーコードの出どころのキー位置（Num Word・打鍵の記録が使う）は、キー位置の出来事を止める listener（中継・
+# キーコードの出どころのキー位置（キーの固定の &word・打鍵の記録が使う）は、キー位置の出来事を止める listener（中継・
 # リーダーキー）の後ろで、コンボ・hold-tap（ZMK 本体）より前に足す: 押した順に、時刻と位置を覚える
 target_sources_ifdef(CONFIG_LALAPAD_CENTRAL app PRIVATE src/key_origin.c)
 # 打鍵の記録（tp_keys の「打鍵中の誤タッチ」が使う）は、キーコードを預かる listener（Alt コード・キーの固定）より前に
@@ -34,7 +34,7 @@ if(CONFIG_ZMK_BEHAVIOR_KANA)
     src/kanji_chord.c
   )
 endif()
-# 修飾キーを押したまま送るキー（&carry）・Num Word・キーの固定は、Alt コードより前に足す: Alt コードは送っている間のキー入力を預かり、送り終えて
+# 修飾キーを押したまま送るキー（&carry）・キーの固定は、Alt コードより前に足す: Alt コードは送っている間のキー入力を預かり、送り終えて
 # から自分の listener の次から通し直すので、後ろにあると、預けられた入力を（自分が送ったものも含めて）後から見て、
 # 届いた時点と違う状態で判定してしまう。前にあれば、どの入力も届いた時点で見る（Alt コードが自分で送るキーは、
 # ZMK 本体の hold-tap・sticky key より後から流すので、自作モジュールの listener には届かない。どちらもないビルドでは
@@ -58,11 +58,9 @@ target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_TEXT app PRIVATE
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_BURST app PRIVATE
   src/behavior_burst.c
 )
-target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_WORD_LAYER app PRIVATE
-  src/behavior_word_layer.c
-)
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_LATCH app PRIVATE
   src/behavior_latch.c
+  src/latch_word.c
 )
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_LOCK_CLEAR app PRIVATE
   src/behavior_lock_clear.c
@@ -101,13 +99,13 @@ target_sources_ifdef(CONFIG_ZMK_KEY_STREAM app PRIVATE src/key_stream.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM_USB app PRIVATE src/key_stream_usb.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM_BLE app PRIVATE src/key_stream_ble.c)
 
-# Num Word の、キーマップの後ろの listener: キーマップが割り当てを選び終えたキーを、選ばれた順に受け取る。
+# キーの固定の「続けて打つ間だけ」（&word）の、キーマップの後ろの listener: キーマップが割り当てを選び終えたキーを、選ばれた順に受け取る。
 # listener はリンクの順に呼ばれ、app に足したファイルは ZMK 本体（コンボ・hold-tap・キーマップ）より前に並ぶので、
 # これだけは別のライブラリにして、app より後ろにリンクする。キーマップの listener より後ろに並んだことは、
-# リンクのときに確かめる（src/word_layer_tail.ld。並びが違えばビルドが失敗する）
-if(CONFIG_ZMK_BEHAVIOR_WORD_LAYER)
-  zephyr_library_named(lalapad_word_layer_tail)
-  zephyr_library_sources(src/word_layer_tail.c)
+# リンクのときに確かめる（src/latch_tail.ld。並びが違えばビルドが失敗する）
+if(CONFIG_ZMK_BEHAVIOR_LATCH)
+  zephyr_library_named(lalapad_latch_tail)
+  zephyr_library_sources(src/latch_tail.c)
   zephyr_library_include_directories(${APPLICATION_SOURCE_DIR}/include)
-  zephyr_linker_sources(SECTIONS src/word_layer_tail.ld)
+  zephyr_linker_sources(SECTIONS src/latch_tail.ld)
 endif()

@@ -1,0 +1,48 @@
+# 固定の behavior（zmk,behavior-latch）の「続けて打つ間だけ」（mode = <LATCH_WORD>。&word 対象 引数）の、続ける条件の表。
+# 子ノード 1 つが、対象と引数の組 1 つの条件（名前は自由）。どのキーから始めても、同じ組には同じ条件を使う:
+#   num {
+#       target = <LT_MO SECONDARY_LAYER>;                    何をオンにしている間の条件か（&word の引数と同じ 2 つ）
+#       continue-positions = <1 2 3 11 12 13 21 22 23 36>;   この位置のキーは、何が割り当ててあっても続ける
+#       exit-layers = <TERTIARY_LAYER>;
+#   };
+# 「続けるキー」は、キーの位置（continue-positions。基礎）か、キーコード（continue-list と ignore-*。別枠）で決める:
+# - 位置だけ: 並べていない位置のキーの「押す」を、キーマップが処理し終えたところで終える（そのキーには、まだ効いて
+#   いる。次のキーからは効かない。数えるのはキーマップに届いた順で、コンボ・hold-tap が預かったキーは届いたときに
+#   数え、成立したコンボのキーは数えない）。
+# - キーコードだけ: 当てはまらないキーコードが出たら終える（レイヤーなら、そのキーはそのレイヤーのキーとして出た後。
+#   修飾キーなら、そのキーには付かない）。
+# - 両方: 並べた位置のキーは続ける。並べていない位置のキーは、出たキーコードが当てはまれば続け、当てはまらなければ終える。
+# - どちらも書かない（表に行がない組も同じ）: 次のキーで終える。
+# 始めたキーの位置は、書かなくてよい（同じ組の &word をほかの位置にも置くなら、その位置も並べる）。
+# オンとオフの組の対象（かなモードなど）には、キーコードの条件は書けない（位置だけ）。
+# 同じ中のキーを指す行が 2 つあれば、先に書いたほうを使う。
+
+description: Rules for the word mode of the latch behavior (which keys keep it on)
+
+compatible: "zmk,word-rules"
+
+child-binding:
+  description: 対象と引数の組 1 つの条件
+  properties:
+    target:
+      type: array
+      required: true
+      description: 対象の番号（LT_…）と、対象に渡す引数（引数を使わない対象には 0）
+    continue-positions:
+      type: array
+      description: 押しても終えないキーの位置（キーマップの位置の番号）
+    continue-list:
+      type: array
+      description: 押しても終えないキー（dt-bindings/zmk/keys.h の名前）
+    ignore-alphas:
+      type: boolean
+      description: 英字（A〜Z）でも終えない
+    ignore-numbers:
+      type: boolean
+      description: 数字（1〜0、テンキーの数字。Shift 付きの # $ などを含む）でも終えない
+    ignore-modifiers:
+      type: boolean
+      description: 修飾キー（Shift・Ctrl・Alt・Win）でも終えない
+    exit-layers:
+      type: array
+      description: このレイヤーが有効になったら終える。有効な間は始めない（conditional layer の条件になるレイヤーなど）

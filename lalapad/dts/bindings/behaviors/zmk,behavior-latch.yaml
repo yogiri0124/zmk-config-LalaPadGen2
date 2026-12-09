@@ -1,9 +1,12 @@
 # 固定の behavior（引数 2 つ: 対象の番号、対象に渡す引数）。
-# 形（mode）ごとに 1 つずつ定義して、どの対象にも使う: &lock LT_KP LSHFT、&once LT_MKP LCLK、&on LT_TP TP_DIAL。
+# 形（mode）ごとに 1 つずつ定義して、どの対象にも使う: &lock LT_KP LSHFT、&once LT_MKP LCLK、&on LT_TP TP_DIAL、
+# &word LT_MO 2。
 # 対象は zmk,latch-targets の子ノードに並べる（番号は書いた順に 0 から。引数を使わない対象には 0 を書く）。
-# 状態（オフ・次のキーまで・固定）は、対象と引数の組ごとに 1 つで、どの形のキーからも同じ状態を見る
+# 状態（オフ・次のキーまで・続けて打つ間だけ・固定）は、対象と引数の組ごとに 1 つで、どの形のキーからも同じ状態を見る
 # （on で固定したものを off・lock でやめられる）。
 # 接続先（USB・Bluetooth のプロファイル）が変わったときと、zmk,behavior-lock-clear のキーを押したときは、すべてやめる。
+# 対象と引数は、LATCH(対象, 引数) で 1 つ目の引数にまとめて書ける（2 つ目は 0。dt-bindings/lalapad/latch.h）。
+# 引数を 1 つしか渡せないところ（hold-tap の中のキーなど）には、この書き方で入れる。
 
 description: Latch a target (hold / toggle / on / off / one-shot)
 
@@ -15,13 +18,20 @@ properties:
   mode:
     type: int
     required: true
-    enum: [1, 2, 3, 4, 5]
+    enum: [1, 2, 3, 4, 5, 6]
     description: >
       LATCH_TOGGLE（押すたびに固定する／やめる）/ LATCH_ON（固定するだけ）/ LATCH_OFF（やめるだけ）/
       LATCH_ONESHOT（次のキーまで。次のキーを離したとき、その前に別のキーを押したらそのとき、または
       クリックを離したときにやめる。修飾キーは次のキーに数えない。固定しているときに押すとやめる）/
-      LATCH_HOLD（押している間だけオンにする）
+      LATCH_HOLD（押している間だけオンにする）/
+      LATCH_WORD（続けて打つ間だけ。押した瞬間にオンにする。タップなら、続けるキーを打っている間は続け、それ以外の
+      キーを打ったら終える（条件は zmk,word-rules の表。もう一度タップしても終える）。長押し（離すまでにほかの
+      キーを押したか、tap-ms より長く押した）なら、離したときにやめる。続いている間に押し続けたら、引き継ぐ）
       （dt-bindings/lalapad/latch.h）
   lock-on-repeat:
     type: boolean
     description: LATCH_ONESHOT で、次のキーを待っている間にもう一度押したら固定にする（付けなければ待ちのまま）
+  tap-ms:
+    type: int
+    default: 200
+    description: LATCH_WORD で、押してから離すまでがこの時間以内ならタップ（ほかのキーを押していないときだけ）
