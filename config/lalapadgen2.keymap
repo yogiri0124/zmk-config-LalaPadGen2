@@ -172,6 +172,12 @@
     //      again { key = <CX(0)>; repeat; };   // &ctx CX(0) を置いたキー: 直前の文字をもう一度
     context_rules {
         compatible = "zmk,context-rules";
+        t_th_e { key-positions = <20>; layers = <DEFAULT_LAYER>; after = <T H>; bindings = <&kp E>; };
+        t_two { key-positions = <16 17>; after = <CX_START>; within-ms = <500>; bindings = <&kp LS(A)>; };
+        t_kana { key-positions = <21>; layers = <KANA_LAYER>; after = <CX_KANA(KN_KA)>; bindings = <&kana_key KN_NN>; };
+        t_rep { key-positions = <22>; repeat; idle-ms = <100>; };
+        t_key { key = <CX(0)>; after = <A>; layers = <DEFAULT_LAYER TERTIARY_LAYER>; bindings = <&kp O>; };
+        t_key_rep { key = <CX(0)>; repeat; };
     };
 
     // リーダーキー（&leader）の並びの表（自作モジュール lalapad/ の zmk,leader-sequences。1 つだけ置く）。
