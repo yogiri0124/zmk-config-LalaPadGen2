@@ -165,6 +165,9 @@
     //      th_i { key = <CX(0)>; layers = <SECONDARY_LAYER>; after = <T H>; bindings = <&kp I>; };   // SECONDARY が有効な間は I
     context_rules {
         compatible = "zmk,context-rules";
+        t1 { key = <CX(0)>; after = <T H>; bindings = <&kp E>; };
+        t2 { key = <CX(0)>; layers = <SECONDARY_LAYER TERTIARY_LAYER>; after = <T H>; bindings = <&kp I>; };
+        t3 { key = <CX(0)>; layers = <KANA_LAYER>; repeat; };
     };
 
     // リーダーキー（&leader）の並びの表（自作モジュール lalapad/ の zmk,leader-sequences。1 つだけ置く）。
