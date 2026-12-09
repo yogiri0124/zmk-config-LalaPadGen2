@@ -14,7 +14,7 @@ void latch_clear_all(void);
 /* 続けて打つ間だけのオン（&word。Num Word など）を、すべて終える（システムワークキューから呼ぶ） */
 void latch_end_words(void);
 /* キーマップのキー（位置 position）の「押す」を、キーマップが処理し終えた。続けて打つ間だけのオンを、ここで
- * 続けるか終えるか決める（latch_tail.c の listener から呼ぶ。システムワークキュー） */
+ * 続けるか終えるか決める（keymap_tail.c の listener から呼ぶ。システムワークキュー） */
 void latch_position_resolved(uint32_t position);
 #else
 static inline void latch_clear_all(void) {}

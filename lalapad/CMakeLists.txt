@@ -42,7 +42,8 @@ endif()
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_CARRY app PRIVATE
   src/behavior_carry.c
 )
-# 直前の文字で出すものが変わるキー（&ctx）も、同じ理由で Alt コードより前に足す（履歴は、入力が届いた順に取る）
+# 直前の文字で出すものが変わるキー（&ctx と、位置の規則）も、同じ理由で Alt コードより前に足す（履歴は、入力が届いた順に取る）。
+# 位置の規則で差し替えるキーコードは、ここで止める（後ろの listener（キーの固定など）と PC には、規則のキーの分だけが届く）
 target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_CONTEXT app PRIVATE
   src/behavior_context.c
 )
@@ -99,13 +100,13 @@ target_sources_ifdef(CONFIG_ZMK_KEY_STREAM app PRIVATE src/key_stream.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM_USB app PRIVATE src/key_stream_usb.c)
 target_sources_ifdef(CONFIG_ZMK_KEY_STREAM_BLE app PRIVATE src/key_stream_ble.c)
 
-# キーの固定の「続けて打つ間だけ」（&word）の、キーマップの後ろの listener: キーマップが割り当てを選び終えたキーを、選ばれた順に受け取る。
+# キーマップの後ろの listener（キーの固定の「続けて打つ間だけ」（&word）と、直前の文字で出すものが変わるキーの位置の規則が使う）: キーマップが割り当てを選び終えたキーを、選ばれた順に受け取る。
 # listener はリンクの順に呼ばれ、app に足したファイルは ZMK 本体（コンボ・hold-tap・キーマップ）より前に並ぶので、
 # これだけは別のライブラリにして、app より後ろにリンクする。キーマップの listener より後ろに並んだことは、
-# リンクのときに確かめる（src/latch_tail.ld。並びが違えばビルドが失敗する）
-if(CONFIG_ZMK_BEHAVIOR_LATCH)
-  zephyr_library_named(lalapad_latch_tail)
-  zephyr_library_sources(src/latch_tail.c)
+# リンクのときに確かめる（src/keymap_tail.ld。並びが違えばビルドが失敗する）
+if(CONFIG_ZMK_BEHAVIOR_LATCH OR CONFIG_ZMK_BEHAVIOR_CONTEXT)
+  zephyr_library_named(lalapad_keymap_tail)
+  zephyr_library_sources(src/keymap_tail.c)
   zephyr_library_include_directories(${APPLICATION_SOURCE_DIR}/include)
-  zephyr_linker_sources(SECTIONS src/latch_tail.ld)
+  zephyr_linker_sources(SECTIONS src/keymap_tail.ld)
 endif()

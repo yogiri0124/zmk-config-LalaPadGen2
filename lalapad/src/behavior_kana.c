@@ -30,6 +30,7 @@
 #include <dt-bindings/lalapad/ctx.h>
 #include <dt-bindings/zmk/keys.h>
 
+#include "context.h"
 #include "kana_output.h"
 #include "kanji_chord.h"
 
@@ -203,8 +204,13 @@ static int send_kana_now(const struct zmk_behavior_binding_event *event, uint32_
     return ret;
 }
 
-/* 同時押しの判定（kanji_chord.c）に渡す形 */
+/* &kana_key のかなを送る（押してすぐ送るときと、同時押しの判定で預けたかなが同時押しにならなかったとき。
+ * kanji_chord.c に渡す形）。直前の文字で出すものが変わるキーの位置の規則が当てはまれば、かなは送らずに、
+ * 規則のキーが押される（同時押しで漢字になったときは、ここを通らないので、規則はかからない） */
 static void send_kana(const struct zmk_behavior_binding_event *event, uint32_t id) {
+    if (context_position_pressed(event)) {
+        return;
+    }
     send_kana_now(event, id);
 }
 
@@ -236,6 +242,10 @@ static int on_kana_binding_pressed(struct zmk_behavior_binding *binding,
     }
 
     if (is_hold_key(id)) {
+        // 直前の文字で出すものが変わるキーの位置の規則が当てはまれば、代わりに規則のキーが押される
+        if (context_position_pressed(&event)) {
+            return ZMK_BEHAVIOR_OPAQUE;
+        }
         const uint32_t keycode = kana_table[id].keys[0];
         uint32_t *slot = held_slot(event.position, true);
         if (slot == NULL) {
@@ -276,6 +286,8 @@ static int on_kana_binding_released(struct zmk_behavior_binding *binding,
         kana_output_release(&event, *slot);
         *slot = 0;
     }
+    // 位置の規則で差し替えていたら、規則のキーを離す（預けていたかなは、上で決まって、もう押してある）
+    context_position_released(&event);
     return ZMK_BEHAVIOR_OPAQUE;
 }
 
