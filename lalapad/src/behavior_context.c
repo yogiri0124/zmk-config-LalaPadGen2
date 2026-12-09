@@ -37,7 +37,8 @@
  *   レイヤーのキー・クリック・&none）。専用のキーにしたい位置には、&ctx CX(n) を置く。
  * - 同じ時刻（ミリ秒）に 2 つ以上のキーが押されていて、どの位置のものか決められないキーコード。
  * - 成立したコンボが出すキー（キーコードは、最初に押したコンボのキーの時刻を持つので、位置だけでは、その位置の
- *   キーと見分けられない。押しているキーと、キーマップに届いたキーから見分ける: keycode_from_keymap）。
+ *   キーと見分けられない。コンボの残りのキーが時間内に押されたかと、キーマップに届いたキーから見分ける:
+ *   keycode_from_keymap）。
  * - 規則のキーが出すもの（1 回押したキーにかかる差し替えは 1 回だけ）。
  * layers は、文字を出すところで見る（hold-tap のタップは、離したときに出る。その前にレイヤーのキーを離していたら、
  * そのレイヤーの規則はかからない）。
@@ -67,7 +68,6 @@
 #include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/sys/atomic.h>
 #include <drivers/behavior.h>
 
 #include <zmk/behavior.h>
@@ -420,6 +420,11 @@ struct context_active {
     bool swallowed_key;
     uint16_t swallowed_page;
     uint32_t swallowed_id;
+    /* swallowed_key: そのキーコードの「押す」の時刻（＝キー位置を押した時刻）と、キー位置を離した時刻（まだ離して
+     * いなければ 0）。「離す」のキーコードは、このどちらかの時刻を持つ（&kp はキー位置を離した時刻、hold-tap の
+     * タップは押した時刻）。同じキーコードを出すほかのキーの「離す」と取り違えないように、時刻でも突き合わせる */
+    int64_t pressed_ts;
+    int64_t released_ts;
     /* 規則の bindings のキーを押している（NULL なら keycode を押している） */
     const struct zmk_behavior_binding *binding;
     /* 自分で押しているキーコード（0 = 押していない） */
@@ -611,9 +616,14 @@ void context_position_released(const struct zmk_behavior_binding_event *event) {
 /* ---- キーコードが、キーマップのキー（位置 position、押した時刻 timestamp）から出たかの見分け ----
  * キーコードの出どころは時刻で引く（key_origin.c）が、成立したコンボの出すキーコードは、最初に押したコンボの
  * キーの時刻を持つので、それだけでは、その位置のキーが出したものと見分けられない。次の 3 つを覚えておいて見分ける:
- * - 押しているキー位置と、最後に押されたキー位置（キー位置の出来事を、コンボ・hold-tap より前で見る）
+ * - キー位置ごとの、最後に押された時刻と、最後に押されたキー位置（キー位置の出来事を、コンボ・hold-tap より前で見る）
  * - キーマップが処理し終えた「押す」（キーマップより後ろの listener（keymap_tail.c）から知らせてもらう）
- * - コンボのキー位置の組（keymap の zmk,combos） */
+ * - コンボのキー位置の組と、時間（keymap の zmk,combos）
+ * コンボは、キーが全部そろった時点のほか、時間切れ・キーを離した時点・ほかのキーを押した時点でも成立する
+ * （もっとキーの多いコンボの候補が残っていたとき）ので、「今押しているか」ではなく、「コンボの残りのキーが、
+ * 最初のキーを押してから時間内に押されたか」で見る（そろっていれば、ZMK はそのコンボを成立させ、最初のキーを
+ * キーマップに通さない。コンボが働かないレイヤー・直前の入力からの間隔のときは、キーは預けられずにすぐ
+ * キーマップに届くので、ここまで来ない）。 */
 
 struct context_press {
     int64_t timestamp;
@@ -622,7 +632,8 @@ struct context_press {
 
 /* 最後に押されたキー位置（まだ何も押されていなければ timestamp は 0） */
 static struct context_press raw_last;
-static ATOMIC_DEFINE(raw_down, ZMK_KEYMAP_LEN);
+/* キー位置ごとの、最後に押された時刻（まだ押されていなければ 0） */
+static int64_t raw_pressed_ts[ZMK_KEYMAP_LEN];
 
 /* キーマップが処理し終えた「押す」（新しいものから RESOLVED_LEN 個） */
 #define RESOLVED_LEN 16
@@ -653,6 +664,8 @@ static bool was_resolved(uint32_t position, int64_t timestamp) {
 struct context_combo {
     const uint8_t *positions;
     uint8_t len;
+    /* キーを全部押すまでの時間（timeout-ms） */
+    uint16_t timeout_ms;
 };
 
 #if DT_HAS_COMPAT_STATUS_OKAY(zmk_combos)
@@ -660,7 +673,9 @@ struct context_combo {
 #define COMBO_POSITIONS_DEFINE(node)                                                               \
     static const uint8_t COMBO_POSITIONS_NAME(node)[] = DT_PROP(node, key_positions);
 #define COMBO_ENTRY(node)                                                                          \
-    {.positions = COMBO_POSITIONS_NAME(node), .len = DT_PROP_LEN(node, key_positions)},
+    {.positions = COMBO_POSITIONS_NAME(node),                                                      \
+     .len = DT_PROP_LEN(node, key_positions),                                                      \
+     .timeout_ms = DT_PROP(node, timeout_ms)},
 DT_FOREACH_CHILD(DT_INST(0, zmk_combos), COMBO_POSITIONS_DEFINE)
 /* 最後のコンマまで含める（コンボが 0 個でも配列を作れるように、使わない 1 行を足す） */
 static const struct context_combo combos[] = {DT_FOREACH_CHILD(DT_INST(0, zmk_combos), COMBO_ENTRY){0}};
@@ -668,20 +683,23 @@ static const struct context_combo combos[] = {DT_FOREACH_CHILD(DT_INST(0, zmk_co
 static const struct context_combo combos[] = {{0}};
 #endif
 
-/* a と b の両方が入っていて、キーが全部押されているコンボがあるか */
-static bool combo_pressed_with(uint32_t a, uint32_t b) {
+/* 時刻 timestamp に押した位置 first を最初のキーにして、キーがそろったコンボがあるか
+ * （first の入っているコンボで、残りのキーが全部、timestamp 以降・時間内に押された） */
+static bool combo_completed_from(uint32_t first, int64_t timestamp) {
     for (size_t i = 0; i < ARRAY_SIZE(combos); i++) {
         const struct context_combo *combo = &combos[i];
-        bool has_a = false;
-        bool has_b = false;
-        bool all_down = combo->len > 0;
+        bool has_first = false;
+        bool others_pressed = combo->len > 1;
         for (size_t k = 0; k < combo->len; k++) {
             const uint32_t position = combo->positions[k];
-            has_a |= position == a;
-            has_b |= position == b;
-            all_down &= position < ZMK_KEYMAP_LEN && atomic_test_bit(raw_down, position);
+            if (position == first) {
+                has_first = true;
+                continue;
+            }
+            const int64_t pressed = position < ZMK_KEYMAP_LEN ? raw_pressed_ts[position] : 0;
+            others_pressed &= pressed >= timestamp && pressed - timestamp <= combo->timeout_ms;
         }
-        if (has_a && has_b && all_down) {
+        if (has_first && others_pressed) {
             return true;
         }
     }
@@ -696,12 +714,12 @@ static bool keycode_from_keymap(uint32_t position, int64_t timestamp) {
         return true;
     }
     if (raw_last.position == position && raw_last.timestamp == timestamp) {
-        // 今押されたキーを、キーマップが処理している最中
+        // 今押されたキーを、キーマップが処理している最中（預けられていない）
         return true;
     }
-    // このキーは預けられていた。今押された別のキーとで、コンボのキーが全部そろっているなら、コンボが成立して
-    // 出したもの。そうでなければ、コンボにならずに通し直されて、キーマップが処理している最中
-    return !combo_pressed_with(position, raw_last.position);
+    // このキーは預けられていた。コンボのキーがそろっていたなら、コンボが成立して出したもの。そうでなければ、
+    // コンボにならずに通し直されて、キーマップが処理している最中
+    return !combo_completed_from(position, timestamp);
 }
 
 static const struct behavior_driver_api behavior_context_driver_api = {
@@ -722,11 +740,15 @@ static int context_listener(const zmk_event_t *eh) {
         // 押しているキー位置と、最後に押されたキー位置を覚える（keycode_from_keymap）。見るだけで、預からない
         if (has_position_rules && pos->position < ZMK_KEYMAP_LEN) {
             if (pos->state) {
-                atomic_set_bit(raw_down, pos->position);
+                raw_pressed_ts[pos->position] = pos->timestamp;
                 raw_last =
                     (struct context_press){.timestamp = pos->timestamp, .position = pos->position};
             } else {
-                atomic_clear_bit(raw_down, pos->position);
+                // 位置の規則でキーコードを通さなかったキーを離した: 離した時刻を覚える（「離す」のキーコードと突き合わせる）
+                struct context_active *active = find_active(pos->position);
+                if (active != NULL && active->swallowed_key) {
+                    active->released_ts = pos->timestamp;
+                }
             }
         }
         return ZMK_EV_EVENT_BUBBLE;
@@ -734,11 +756,15 @@ static int context_listener(const zmk_event_t *eh) {
     const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
     if (kc != NULL) {
         if (!kc->state) {
-            // 位置の規則で通さなかったキーコードの「離す」: 通さずに、規則のキーを離す
-            for (size_t i = 0; i < ARRAY_SIZE(actives); i++) {
+            // 位置の規則で通さなかったキーコードの「離す」: 通さずに、規則のキーを離す。規則のキーが自分で出した
+            // 「離す」（emitting の間）は見ない。同じキーコードを出すほかのキーの「離す」と取り違えないよう、時刻でも
+            // 突き合わせる（そのキー位置を押した時刻か、離した時刻）
+            for (size_t i = 0; emitting == 0 && i < ARRAY_SIZE(actives); i++) {
                 struct context_active *active = &actives[i];
                 if (active->used && active->swallowed_key &&
-                    active->swallowed_page == kc->usage_page && active->swallowed_id == kc->keycode) {
+                    active->swallowed_page == kc->usage_page && active->swallowed_id == kc->keycode &&
+                    (kc->timestamp == active->pressed_ts ||
+                     (active->released_ts != 0 && kc->timestamp == active->released_ts))) {
                     const struct zmk_behavior_binding_event event = {
                         .position = active->position,
                         .layer = zmk_keymap_highest_layer_active(),
@@ -779,6 +805,7 @@ static int context_listener(const zmk_event_t *eh) {
                     active->swallowed_key = true;
                     active->swallowed_page = kc->usage_page;
                     active->swallowed_id = kc->keycode;
+                    active->pressed_ts = kc->timestamp;
                     const struct zmk_behavior_binding_event event = {
                         .position = positions[0],
                         .layer = zmk_keymap_highest_layer_active(),
