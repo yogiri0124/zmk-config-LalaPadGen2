@@ -214,6 +214,9 @@
     // 例:  kana { layers = <KANA_LAYER>; ignore-ms = <200>; };   right { pad = "right"; ignore-ms = <300>; };
     tp_typing {
         compatible = "zmk,tp-typing";
+        t_kana { layers = <KANA_LAYER MOUSE_LAYER>; ignore-ms = <200>; };
+        t_right { pad = "right"; ignore-ms = <300>; };
+        t_left0 { pad = "left"; layers = <SECONDARY_LAYER>; ignore-ms = <0>; };
         base { ignore-ms = <150>; };
     };
 
