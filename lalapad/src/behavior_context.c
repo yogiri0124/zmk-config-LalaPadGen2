@@ -8,13 +8,16 @@
  *       r3 { key = <F>;     after = <J>;            bindings = <&kp U>; within-ms = <150>; };
  *       r4 { key = <CX(1)>; after = <CX_KANA(KN_KA)>; bindings = <&kana_key KN_NN>; };
  *       r5 { key = <CX(0)>; repeat; };                                           // ほかに当たらなければ、直前をもう一度
+ *       r6 { key = <CX(0)>; layers = <2 3>; after = <A>; bindings = <&kp I>; };  // レイヤー 2 か 3 が有効な間は、こちら
  *   };
  * キーは &ctx CX(0)・&ctx F・&ctx CX(1) のように置く（書き方は dt-bindings/lalapad/ctx.h）。
  *
  * 押したとき:
  * 1. 同じ key の規則のうち、after が履歴の終わりと一致する（within-ms があれば、直前の文字からその時間以内の、
- *    idle-ms があれば、最後のキー入力からその時間以上あいた）ものを
- *    探し、after がいちばん長いものを使う（同じ長さなら先に書いたもの。after のない規則は、いつでも当てはまる）。
+ *    idle-ms があれば、最後のキー入力からその時間以上あいた）ものを探す（after のない規則は、いつでも当てはまる）。
+ *    layers のある規則は、書いたレイヤーのどれかが有効なときだけ使う（リーダーキーの並びと同じ決まり）。
+ *    いくつも当てはまるときは、layers に書いた有効なレイヤーがいちばん上のもの（layers のない規則は、いちばん下）。
+ *    同じなら after がいちばん長いもの。それも同じなら、先に書いたもの。
  * 2. 見つかれば、その bindings のキーを押す（離したら離す）。repeat の規則なら、直前の文字をもう一度出す。
  * 3. 見つからなければ、引数の文字をそのまま出す（&ctx F なら F、&ctx CX_KANA(KN_KA) なら「か」。CX(n) なら何も出さない）。
  * 出したものは、ほかのキーと同じく履歴に入る（T H のあとに E を出したら、履歴は T H E）。
@@ -207,6 +210,9 @@ struct context_rule {
     /* 直前に出した文字の並び（古い順）。after_len が 0 なら、いつでも当てはまる */
     const uint32_t *after;
     uint8_t after_len;
+    /* 使うレイヤー（どれかが有効なときだけ使う。layers_len が 0 なら、いつでも） */
+    const uint8_t *layers;
+    uint8_t layers_len;
     /* 直前の文字をもう一度出す（binding は使わない） */
     bool repeat;
     /* 直前の文字からこの時間以内だけ当てはまる（0 = 時間を見ない） */
@@ -217,8 +223,14 @@ struct context_rule {
 
 #define RULE_HAS_AFTER(node) DT_NODE_HAS_PROP(node, after)
 #define RULE_AFTER_NAME(node) _CONCAT(context_rule_after_, DT_DEP_ORD(node))
+#define RULE_HAS_LAYERS(node) DT_NODE_HAS_PROP(node, layers)
+#define RULE_LAYERS_NAME(node) _CONCAT(context_rule_layers_, DT_DEP_ORD(node))
+#define RULE_LAYER_OK(node, prop, i) &&(DT_PROP_BY_IDX(node, prop, i) < ZMK_KEYMAP_LAYERS_LEN)
 
 #define RULE_CHECK(node)                                                                           \
+    BUILD_ASSERT(1 COND_CODE_1(RULE_HAS_LAYERS(node),                                              \
+                               (DT_FOREACH_PROP_ELEM(node, layers, RULE_LAYER_OK)), ()),           \
+                 "context rule: layers has a layer that does not exist");                          \
     BUILD_ASSERT(DT_NODE_HAS_PROP(node, bindings) != DT_PROP(node, repeat),                        \
                  "context rule: set exactly one of bindings and repeat");                          \
     BUILD_ASSERT(COND_CODE_1(DT_NODE_HAS_PROP(node, bindings), (DT_PROP_LEN(node, bindings) == 1), \
@@ -234,9 +246,11 @@ struct context_rule {
     BUILD_ASSERT(DT_PROP(node, idle_ms) >= 0 && DT_PROP(node, idle_ms) <= 60000,                   \
                  "context rule: idle-ms is out of range (0-60000 ms)");
 
-#define RULE_AFTER_DEFINE(node)                                                                    \
+#define RULE_ARRAYS_DEFINE(node)                                                                   \
     COND_CODE_1(RULE_HAS_AFTER(node),                                                              \
-                (static const uint32_t RULE_AFTER_NAME(node)[] = DT_PROP(node, after);), ())
+                (static const uint32_t RULE_AFTER_NAME(node)[] = DT_PROP(node, after);), ())       \
+    COND_CODE_1(RULE_HAS_LAYERS(node),                                                             \
+                (static const uint8_t RULE_LAYERS_NAME(node)[] = DT_PROP(node, layers);), ())
 
 /* 最後のコンマまで含める（表の終わりに、使わない 1 行を足して、規則が 0 個でも配列を作れるようにする） */
 #define RULE_ENTRY(node)                                                                           \
@@ -244,6 +258,8 @@ struct context_rule {
         .key = DT_PROP(node, key),                                                                 \
         .after = COND_CODE_1(RULE_HAS_AFTER(node), (RULE_AFTER_NAME(node)), (NULL)),               \
         .after_len = COND_CODE_1(RULE_HAS_AFTER(node), (DT_PROP_LEN(node, after)), (0)),           \
+        .layers = COND_CODE_1(RULE_HAS_LAYERS(node), (RULE_LAYERS_NAME(node)), (NULL)),            \
+        .layers_len = COND_CODE_1(RULE_HAS_LAYERS(node), (DT_PROP_LEN(node, layers)), (0)),        \
         .repeat = DT_PROP(node, repeat),                                                           \
         .within_ms = DT_PROP(node, within_ms),                                                     \
         .idle_ms = DT_PROP(node, idle_ms),                                                         \
@@ -252,7 +268,7 @@ struct context_rule {
     },
 
 DT_FOREACH_CHILD(RULES_NODE, RULE_CHECK)
-DT_FOREACH_CHILD(RULES_NODE, RULE_AFTER_DEFINE)
+DT_FOREACH_CHILD(RULES_NODE, RULE_ARRAYS_DEFINE)
 
 static const struct context_rule rules[] = {DT_FOREACH_CHILD(RULES_NODE, RULE_ENTRY){0}};
 
@@ -278,16 +294,39 @@ static bool rule_matches(const struct context_rule *rule, int64_t timestamp) {
     return true;
 }
 
-/* key のキーを押したときに使う規則（なければ NULL） */
+/* 規則を今のレイヤーで使えるなら、優先の度合い（1 以上。layers のうち有効ないちばん上のレイヤー + 2。layers の
+ * ない規則は 1）。使えなければ 0 */
+static uint32_t rule_layer_rank(const struct context_rule *rule) {
+    if (rule->layers_len == 0) {
+        return 1;
+    }
+    uint32_t rank = 0;
+    for (size_t i = 0; i < rule->layers_len; i++) {
+        if (zmk_keymap_layer_active(rule->layers[i])) {
+            rank = MAX(rank, (uint32_t)rule->layers[i] + 2);
+        }
+    }
+    return rank;
+}
+
+/* key のキーを押したときに使う規則（なければ NULL）。当てはまる規則のうち、レイヤーの優先の度合いがいちばん
+ * 高いもの。同じなら after がいちばん長いもの。それも同じなら、先に書いたもの */
 static const struct context_rule *find_rule(uint32_t key, int64_t timestamp) {
     const struct context_rule *best = NULL;
+    uint32_t best_rank = 0;
     for (size_t i = 0; i < RULE_COUNT; i++) {
         const struct context_rule *rule = &rules[i];
-        if (rule->key != key || !rule_matches(rule, timestamp)) {
+        if (rule->key != key) {
             continue;
         }
-        if (best == NULL || rule->after_len > best->after_len) {
+        const uint32_t rank = rule_layer_rank(rule);
+        if (rank == 0 || !rule_matches(rule, timestamp)) {
+            continue;
+        }
+        if (best == NULL || rank > best_rank ||
+            (rank == best_rank && rule->after_len > best->after_len)) {
             best = rule;
+            best_rank = rank;
         }
     }
     return best;
