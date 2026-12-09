@@ -59,8 +59,9 @@
  *   位置が届かなかった触れ方（位置のない「触れた」）は、区画なし。位置の入力は、区画を使わないビルドでも、ここで止める
  *   （リスナーに通すと、カーソルの位置として扱われるため）。
  *
- * - 打鍵中の誤タッチ（ignore-after-typing-ms。0 なら使わない）: 文字などのキー（キーボードのキーコード。修飾キーは除く）を
- *   押してから、この時間のうちに始まった触れ方は、指を離して次に触れるまで、まるごと捨てる（動き・タップ・
+ * - 打鍵中の誤タッチ（keymap の表 zmk,tp-typing。tp_typing.c。表がなければ使わない）: 文字などのキー（キーボードの
+ *   キーコード。修飾キーは除く）を押してから、表の時間（触れ始めたときのトラックパッドとレイヤーで引く。0 なら
+ *   無視しない）のうちに始まった触れ方は、指を離して次に触れるまで、まるごと捨てる（動き・タップ・
  *   ジェスチャー・離した後の慣性・区画）。触れ方の始まりで決めるので、先に触れていた指は、後から打鍵しても止まらない
  *   （触れたままキーを押す操作はそのまま使える）。修飾キー・レイヤーのキー・モードのキー・マウスのボタンは打鍵に
  *   数えない（Ctrl を押しながらのクリック・スクロール、モードのキーを押しながらの操作のため）。トラックパッド由来の
@@ -141,8 +142,8 @@ BUILD_ASSERT(TP_UP == TP_KEYS_UP + 1 && TP_DOWN == TP_KEYS_DOWN + 1 && TP_LEFT =
 #define MAX_STEPS_PER_EVENT MAX_PENDING_STEPS
 /* 捨てるタップ・ジェスチャー（INPUT_BTN_0〜7） */
 #define NUM_BUTTONS 8
-/* 打鍵の後、この時間のうちに始まった触れ方を捨てる（0 なら使わない。入力処理のノードは 1 つ） */
-#define TYPING_IGNORE_MS DT_INST_PROP(0, ignore_after_typing_ms)
+/* 打鍵中の誤タッチを無視する時間の表（zmk,tp-typing。tp_typing.c）があるか */
+#define TYPING_ENABLED IS_ENABLED(CONFIG_ZMK_TP_TYPING)
 
 struct held_mode {
     const struct tp_keys_mode *mode;
@@ -476,9 +477,11 @@ static bool finish_stroke(struct slot *s) {
 static struct action current;
 static bool current_pressed;
 
-/* 打鍵中の誤タッチ: 打鍵してから TYPING_IGNORE_MS のうちか（打鍵の記録は typing_activity.c。入力スレッドからも呼ぶ） */
-static bool typing_recent(void) {
-    return TYPING_IGNORE_MS != 0 && typing_activity_within(TYPING_IGNORE_MS);
+/* 打鍵中の誤タッチ: s のトラックパッドに今触れ始めたら、捨てる触れ方か（打鍵してから、表の時間のうちか。時間は、
+ * トラックパッドと今のレイヤーで引く: tp_typing.c。打鍵の記録は typing_activity.c。入力スレッドからも呼ぶ） */
+static bool typing_recent(const struct slot *s) {
+    const uint32_t ms = tp_typing_ignore_ms(s->side);
+    return ms != 0 && typing_activity_within(ms);
 }
 
 static void invoke(const struct action *a, bool pressed) {
@@ -964,17 +967,17 @@ static void zone_begin(struct slot *s, uint16_t x, uint16_t y) {
 
 /* 打鍵中の誤タッチとして捨てる触れ方か */
 static bool touch_rejected(const struct slot *s) {
-    if (TYPING_IGNORE_MS == 0) {
+    if (!TYPING_ENABLED) {
         return false;
     }
     // 触れ方が分からないトラックパッドでは、入力ごとに決める
-    return s->touch_known ? s->rejected : typing_recent();
+    return s->touch_known ? s->rejected : typing_recent(s);
 }
 
 /* 動きを、打鍵中の誤タッチとして捨てるか。捨てている触れ方の後、離れている間の動きが途切れたら、「触れた」が届かなかった
  * 新しい触れ方とみなす（handle_rel と同じ見分け方。その触れ方を捨て続けないように） */
 static bool reject_rel(struct slot *s) {
-    if (TYPING_IGNORE_MS == 0) {
+    if (!TYPING_ENABLED) {
         return false;
     }
     if (s->rejected && s->touch_known && !s->touching) {
@@ -1009,7 +1012,7 @@ static bool handle_key(struct slot *s, const struct input_event *event, bool *qu
             s->pos_x_valid = false;
             // 打鍵中の誤タッチ: 触れ方の始まりで決める（位置が先に届いていれば、そこで決めてある）
             if (!s->reject_fresh) {
-                s->rejected = typing_recent();
+                s->rejected = typing_recent(s);
             }
             s->reject_fresh = false;
         }
@@ -1096,7 +1099,7 @@ static int tp_keys_handle_event(const struct device *dev, struct input_event *ev
             s->pos_x_valid = true;
         } else if (s != NULL && s->pos_x_valid) {
             s->pos_x_valid = false;
-            s->rejected = typing_recent();
+            s->rejected = typing_recent(s);
             s->reject_fresh = true;
             if (s->rejected) {
                 // 打鍵中の誤タッチ: 区画も始めない

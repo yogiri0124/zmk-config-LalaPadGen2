@@ -95,6 +95,11 @@ config ZMK_TP_ANGLE
     default y
     depends on LALAPAD_CENTRAL && (DT_HAS_ZMK_INPUT_PROCESSOR_TP_ANGLE_ENABLED && ZMK_POINTING)
 
+config ZMK_TP_TYPING
+    bool "Typing guard for the trackpads (zmk,tp-typing)"
+    default y
+    depends on ZMK_TP_KEYS && DT_HAS_ZMK_TP_TYPING_ENABLED
+
 config ZMK_TP_ZONES
     bool "Trackpad zones (zmk,tp-zones)"
     default y

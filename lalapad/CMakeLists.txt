@@ -89,6 +89,8 @@ target_sources_ifdef(CONFIG_ZMK_BEHAVIOR_TP app PRIVATE
 )
 # トラックパッドの区画の一覧（触れ始めた位置で、モードとタップ・ジェスチャーのキーを選ぶ。働きを変えるのは tp_keys.c）
 target_sources_ifdef(CONFIG_ZMK_TP_ZONES app PRIVATE src/tp_zones.c)
+# 打鍵中の誤タッチを無視する時間の表（トラックパッドとレイヤーで時間を選ぶ。触れ方を捨てるのは tp_keys.c）
+target_sources_ifdef(CONFIG_ZMK_TP_TYPING app PRIVATE src/tp_typing.c)
 # トラックパッドの基準の角度（動きを、keymap の表で決めた角度だけ回す入力処理）
 target_sources_ifdef(CONFIG_ZMK_TP_ANGLE app PRIVATE src/input_processor_tp_angle.c)
 # 状態の表（レイヤー・出力先・PC の Lock のランプなどが変わったときに、キーを出す）
