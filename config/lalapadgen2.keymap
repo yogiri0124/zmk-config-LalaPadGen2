@@ -814,7 +814,7 @@
             bindings = <
             &kp N1  &kp N2  &kp N3  &kp N4  &kp N5  &none  &none  &none  &none  &none
             &kp N6  &kp N7  &kp N8  &kp N9  &kp N0  &none  &none  &none  &none  &none
-            &seq SQ_IME(Z, EQUAL, Z) SQ(EQUAL, 0, 0)  &sk LCTRL  &lock LT_KP LSHFT  &seq SQ_IME(Z, LBRC, Z) SQ(RBRC, LEFT, 0)  &seq SQ_IME(LBKT, RBKT, LEFT) 0  &none  &none  &none  &none  &none
+            &seq SQ_IME(Z, EQUAL, Z) SQ(EQUAL, 0, 0)  &sk LCTRL  &lock LATCH(LT_KP, LS(A)) 0  &seq SQ_IME(Z, LBRC, Z) SQ(RBRC, LEFT, 0)  &seq SQ_IME(LBKT, RBKT, LEFT) 0  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
             &none  &none  &none  &none  &none  &none  &none  &none  &none  &none
             &trans  &trans  &trans  &trans  &trans  &trans
